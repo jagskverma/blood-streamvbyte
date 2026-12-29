@@ -1,0 +1,45 @@
+--- build/select.txt
++++ build/compact.txt
+@@ -2,13 +2,13 @@
+ 
+ // Immutable after construction. Share across streams and reuse on every call.
+ pub struct Tables {
+-    priv pack:[u8;4096]
++    priv pack:[u8;1024]
+     priv expand:[u8;4096]
+     priv size:[u8;256]
+ }
+ 
+ pub fn tables() -> Tables {
+-    let pack:[u8;4096]=[255;4096]
++    let pack:[u8;1024]=[255;1024]
+     let expand:[u8;4096]=[255;4096]
+     let size:[u8;256]=[0;256]
+     for key in 0u64..256 {
+@@ -16,7 +16,7 @@
+         for j in 0u64..4 {
+             let width=1+((key>>(2*j))&3)
+             for k in 0..width {
+-                pack[16*key+p]=(4*j+k).to_u8()
++                if key>=192 { pack[16*(key-192)+p]=(4*j+k).to_u8() }
+                 expand[16*key+4*j+k]=p.to_u8()
+                 p+=1
+             }
+@@ -113,7 +113,7 @@
+         let info=control(v)
+         let key=info&255
+         dst[keypos+j]=key.to_u8()
+-        let mask=std.simd.u8x16.load(t.pack,key*16)
++        let mask=std.simd.u8x16.load(t.pack,(key&63)*16)
+         bytes(v).swizzle(mask).store(mut dst[pos..pos+144],written&127)
+         written+=(info>>8)&31
+     }
+@@ -139,7 +139,7 @@
+         let info=control(v)
+         let key=info&255
+         dst[i/4]=key.to_u8()
+-        let mask=std.simd.u8x16.load(t.pack,key*16)
++        let mask=std.simd.u8x16.load(t.pack,(key&63)*16)
+         bytes(v).swizzle(mask).store(mut dst,p)
+         p+=t.size[key].to_u64()
+         i+=4

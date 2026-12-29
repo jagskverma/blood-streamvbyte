@@ -1,0 +1,205 @@
+pub fn ab(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if key==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn ba(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if key==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn bac(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if key==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if key==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn abc(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if key==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if key==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn abcd(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if key==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if key==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn dbca(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if key==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if key==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else if key==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn dcba(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if key==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else if key==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if key==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn dabc(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if key==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if key==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if key==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}

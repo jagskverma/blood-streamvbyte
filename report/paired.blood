@@ -1,0 +1,113 @@
+namespace report
+
+priv fn paired() needs { std.sys.Host } fails { std.sys.IoError } {
+    let lines=std.text.split(std.sys.Fs.read_text("tuning/paired.csv") ?? "","\n")
+    let frozen=std.text.split(std.sys.Fs.read_text("comparison/frozen.csv") ?? "","\n")
+    assert lines.len()==5042 || lines.len()==3530
+    let distributions=(lines.len()-2)/504
+    let csv=std.text.Builder.new()
+    csv.push_line("dataset,n,delta,decode,reference,old_or_c_ns_int,new_ns_int,speed_q1,speed_median,speed_q3")
+    let row=1u64
+    let names=["default","before","after","branchy"]
+    let values=Vec.filled(distributions*64,0u64)
+    for idx in 0u64..distributions*16 {
+        let input=std.text.split(frozen[idx/4+1],",")
+        let n=num(input[1])
+        let d=idx%4>=2
+        let dec=idx%2==1
+        let ways=if dec { 4u64 } else { 3u64 }
+        let times=Vec.filled(36,0u64)
+        let reps=(1000000+n-1)/n
+        let sink=0u64
+        for j in 0..ways*9 {
+            let f=std.text.split(lines[row],",")
+            row+=1
+            let r=j/ways
+            let m=if f[4]=="default" { 0u64 } else if f[4]=="before" { 1u64 } else if f[4]=="after" { 2u64 } else { 3u64 }
+            assert m<ways && names[m]==f[4] && f[0]==input[0] && f[1]==input[1]
+            assert f[2]=="$d" && f[3]=="$dec" && num(f[5])==r && num(f[6])==j%ways
+            assert num(f[7])==reps && f[9]==input[3+idx%4/2] && times[9*m+r]==0
+            if j==0 { sink=num(f[10]) }
+            assert num(f[10])==sink
+            times[9*m+r]=num(f[8])
+        }
+        let work=(n*reps).to_f64()
+        let previous:Vec<u64>=[]
+        for r in 0u64..9 { previous.push(1000000*times[r]/times[9+r]) }
+        previous.sort()
+        values[idx*4+2]=previous[4]
+        let after=times.slice(18,27)
+        after.sort()
+        for m in 0..ways {
+            if m==2 { continue }
+            let refdata=times.slice(m*9,m*9+9)
+            let speed:Vec<u64>=[]
+            for r in 0u64..9 { speed.push(1000000*refdata[r]/times[18+r]) }
+            speed.sort()
+            refdata.sort()
+            values[idx*4+m]=speed[4]
+            csv.push_line("${input[0]},$n,$d,$dec,${names[m]},${refdata[4].to_f64()/work},${after[4].to_f64()/work},${speed[2].to_f64()/1e6},${speed[4].to_f64()/1e6},${speed[6].to_f64()/1e6}")
+        }
+    }
+    progression(values,distributions)?
+    let doc=std.text.Builder.new()
+    doc.push_str("# Same-process comparison\n\nMedian of paired throughput ratios. Each size includes $distributions distributions. Each operation includes ${4*distributions} cases. A ratio above 1 favors optimized Blood. Wins count case medians above 1.\n\n|Operation|Reference|1,024|32,768|500,000|4,194,304|All|Wins|\n|---|---|---:|---:|---:|---:|---:|---:|\n")
+    let ops=["Plain encode","Plain decode","Delta encode","Delta decode"]
+    for op in 0u64..4 {
+        for m in [1u64,0,3] {
+            if m==3 && op%2==0 { continue }
+            let label=if m==1 { "Prior Blood" } else if m==0 { "Default C" } else { "Branchy C" }
+            doc.push_str("|${ops[op]}|$label|")
+            let a:Vec<u64>=[]
+            let wins=0u64
+            for size in 0u64..4 {
+                let subset:Vec<u64>=[]
+                for k in 0u64..distributions {
+                    let v=values[((k*4+size)*4+op)*4+m]
+                    if v>1000000 { wins+=1 }
+                    a.push(v)
+                    subset.push(v)
+                }
+                subset.sort()
+                doc.push_str("${fmt(middle(subset))}×|")
+            }
+            a.sort()
+            doc.push_line("${fmt(middle(a))}×|$wins|")
+        }
+    }
+    std.sys.Fs.write_atomic("tuning/paired-summary.csv",csv.view_of())?
+    std.sys.Fs.write_atomic("tuning/paired.md",doc.view_of())?
+}
+
+// Same-process medians for both Blood versions relative to the same C call.
+priv fn progression(values:[u64],distributions:u64) needs { std.sys.Host } fails { std.sys.IoError } {
+    let chart=header("Throughput relative to default C","Same process   ·   median of $distributions distributions per size   ·   higher is faster",774)
+    chart.push_line("<circle cx='34' cy='99' r='5' fill='#758592'/><text x='47' y='105'>Prior Blood</text><circle cx='175' cy='99' r='6' fill='#007962'/><text x='189' y='105'>Optimized Blood</text><text x='510' y='105'>C parity</text><text x='772' y='105'>Before</text><text x='885' y='105'>After</text>")
+    let ops=["Plain decode","Delta decode","Plain encode","Delta encode"]
+    let sizes=["1,024","32,768","500,000","4,194,304"]
+    for rank in 0u64..4 {
+        let order=[1u64,3,0,2]
+        let op=order[rank]
+        let top=122+rank*160
+        chart.push_line("<text x='26' y='${top+18}' font-weight='bold'>${ops[rank]}</text><path d='M540 $top v150' stroke='#8396a0' stroke-dasharray='4 4'/>")
+        for size in 0u64..4 {
+            let old:Vec<u64>=[]
+            let new:Vec<u64>=[]
+            for k in 0u64..distributions {
+                let i=((k*4+size)*4+op)*4
+                old.push(values[i+2])
+                new.push(values[i])
+            }
+            old.sort()
+            new.sort()
+            let a=middle(old)
+            let b=middle(new)
+            let y=top+42+size*32
+            let x1=240.0+300.0*a
+            let x2=240.0+300.0*b
+            chart.push_line("<text x='26' y='${y+5}'>${sizes[size]}</text><path d='M$x1 $y H$x2' stroke='#96beb6' stroke-width='4'/><circle cx='$x1' cy='$y' r='5' fill='#758592'/><circle cx='$x2' cy='$y' r='6' fill='#007962'/><text x='772' y='${y+5}'>${fmt(a)}×</text><text x='885' y='${y+5}' font-weight='bold' fill='#007962'>${fmt(b)}×</text>")
+        }
+    }
+    chart.push_line("</svg>")
+    std.sys.Fs.write_atomic("tuning/progress.svg",chart.view_of())?
+}

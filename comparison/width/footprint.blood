@@ -1,0 +1,57 @@
+namespace lab
+
+// Independently vary source and output reuse at fixed data and work.
+priv fn footprint() needs { C,Branch,std.sys.Host } fails { std.sys.IoError } {
+    let t=svb.tables()
+    let old=prior.tables()
+    let labels=["branchy","prior","blood","default"]
+    let log=std.text.Builder.new()
+    log.push_line("dataset,n,bytes,method,round,position,reps,elapsed_ns,sink,host_pct,waits,sources,outputs")
+    let n=32768u64
+    let slots=128u64
+    let manifest=std.sys.Fs.read_text("comparison/frozen.csv") ?? ""
+    for k in 0u64..4 {
+        let host=quiet()?
+        let x=data(k,n)
+        let frame=Vec.filled(svb.bound(n.to_u32())+16,0u8)
+        let len=C.encode(x,n.to_u32(),mut frame)
+        assert std.text.contains(manifest,"${name(k)},$n,${hash(x)},$len,")
+        let stride=((len+16+127)/128)*128
+        let src=Vec.filled(slots*stride,0u8)
+        let y=Vec.filled(slots*n,0u32)
+        for h in 0..slots { src.copy_from_slice(h*stride,frame,0,len) }
+        for m in 0u64..4 {
+            for i in 0..n { y[i]=x[i]^1 }
+            assert decode(m,t,old,src,len,mut y[0..n])==len
+            for i in 0..n { assert x[i]==y[i] }
+        }
+        let expect=0u64
+        for r in 0u64..10 {
+            for turn in 0u64..4 {
+                let mode=(turn+r+k)%4
+                let sources=if mode%2==0 { 1u64 } else { slots }
+                let outputs=if mode<2 { 1u64 } else { slots }
+                for j in 0u64..4 {
+                    let m=((if r%2==0 { j } else { 3-j })+r/2+mode+k)%4
+                    let sink=0u64
+                    let start=std.sys.Clock.now()
+                    for h in 0..slots {
+                        let p=(h&(sources-1))*stride
+                        let q=(h&(outputs-1))*n
+                        let used=decode(m,t,old,src[p..p+stride],len,mut y[q..q+n])
+                        sink+=used+y[q+(h*997+len/2)%n].to_u64()
+                    }
+                    let elapsed=std.sys.Clock.now()-start
+                    if r==0 && turn==0 && j==0 { expect=sink }
+                    assert elapsed>0 && sink==expect
+                    if r>=2 {
+                        log.push_line("${name(k)},$n,$len,${labels[m]},${r-2},$j,$slots,$elapsed,$sink,$host,$sources,$outputs")
+                    }
+                }
+            }
+        }
+        for i in 0..slots*n { assert x[i%n]==y[i] }
+        std.sys.Fs.write_atomic("width/footprint.csv",log.view_of())?
+        std.sys.Stdio.eprintln("footprint ${name(k)}")
+    }
+}

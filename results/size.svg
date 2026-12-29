@@ -1,0 +1,35 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='990' height='492' viewBox='0 0 990 492' font-family='Helvetica,Arial,sans-serif' font-size='16' fill='#142c3c'><title>Bytes per integer</title>
+<rect width='100%' height='100%' fill='#f9faf6'/><text x='26' y='40' font-size='26' font-weight='bold'>Bytes per integer</text><text x='26' y='70' fill='#496174'>500,000 integers   ·   identical bytes in both languages   ·   dashed line at 4 bytes</text>
+<text x='204' y='110' font-weight='bold'>Plain</text><path d='M484 118v348' stroke='#728693' stroke-dasharray='4 4'/>
+<text x='594' y='110' font-weight='bold'>Delta</text><path d='M874 118v348' stroke='#728693' stroke-dasharray='4 4'/>
+<text x='26' y='144'>log</text>
+<rect x='204' y='131' height='14' width='179.41546' fill='#126497'/><text x='391' y='144'>2.563</text>
+<rect x='594' y='131' height='14' width='258.72252' fill='#007962'/><text x='860' y='144'>3.696</text>
+<text x='26' y='179'>full</text>
+<rect x='204' y='166' height='14' width='297.21678' fill='#126497'/><text x='509' y='179'>4.246</text>
+<rect x='594' y='166' height='14' width='297.22700000000003' fill='#007962'/><text x='899' y='179'>4.246</text>
+<text x='26' y='214'>four</text>
+<rect x='204' y='201' height='14' width='297.5' fill='#126497'/><text x='509' y='214'>4.250</text>
+<rect x='594' y='201' height='14' width='297.23134' fill='#007962'/><text x='899' y='214'>4.246</text>
+<text x='26' y='249'>small</text>
+<rect x='204' y='236' height='14' width='87.5' fill='#126497'/><text x='299' y='249'>1.250</text>
+<rect x='594' y='236' height='14' width='192.06908' fill='#007962'/><text x='794' y='249'>2.744</text>
+<text x='26' y='284'>dense</text>
+<rect x='204' y='271' height='14' width='223.80582' fill='#126497'/><text x='435' y='284'>3.197</text>
+<rect x='594' y='271' height='14' width='87.5' fill='#007962'/><text x='689' y='284'>1.250</text>
+<text x='26' y='319'>sparse</text>
+<rect x='204' y='306' height='14' width='292.88685999999996' fill='#126497'/><text x='504' y='319'>4.184</text>
+<rect x='594' y='306' height='14' width='140.09086' fill='#007962'/><text x='742' y='319'>2.001</text>
+<text x='26' y='354'>mixed</text>
+<rect x='204' y='341' height='14' width='192.46094000000002' fill='#126497'/><text x='404' y='354'>2.749</text>
+<rect x='594' y='341' height='14' width='266.66738000000004' fill='#007962'/><text x='868' y='354'>3.810</text>
+<text x='26' y='389'>sum-log</text>
+<rect x='204' y='376' height='14' width='297.1948' fill='#126497'/><text x='509' y='389'>4.246</text>
+<rect x='594' y='376' height='14' width='179.41546' fill='#007962'/><text x='781' y='389'>2.563</text>
+<text x='26' y='424'>sum-full</text>
+<rect x='204' y='411' height='14' width='297.23414' fill='#126497'/><text x='509' y='424'>4.246</text>
+<rect x='594' y='411' height='14' width='297.21678' fill='#007962'/><text x='899' y='424'>4.246</text>
+<text x='26' y='459'>sum-small</text>
+<rect x='204' y='446' height='14' width='279.06256' fill='#126497'/><text x='491' y='459'>3.987</text>
+<rect x='594' y='446' height='14' width='87.5' fill='#007962'/><text x='689' y='459'>1.250</text>
+</svg>

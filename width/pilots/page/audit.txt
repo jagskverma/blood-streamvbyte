@@ -1,0 +1,47 @@
+Tue Dec 29 13:01:46 IST 2026
+blood 0.0.25 (store vintage #e480e909)
+Apple clang version 21.0.0 (clang-2100.1.1.101)
+Target: arm64-apple-darwin27.2.0
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+BLOOD_THREADS=1 BLOOD_CPU=-mcpu=native
+FLAGS = --release --opt 3
+CFLAGS = -std=c11 -O3 -mcpu=native -mmacosx-version-min=15.0 -I$(U)/include -I$(U)/src
+6ac9df7ec17d5f9a4ab0ef1c14d7c59d6a118195
+1d5478633f2ced0979bdd4d8aeb5718426e39138
+Product source
+cli.blood
+package.blood
+svb.blood
+verify.blood
+Fresh binary matches build/svb
+count=4 previous=100 bytes=8 hex=90010000012b5e01
+decoded 101 101 357 90000
+count=8 previous=0 bytes=15 hex=40550064c82c019001f4015802bc02
+decoded 0 100 200 300 400 500 600 700
+build/svb:
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+No upstream or fixture symbols in CLI
+00000001000567e8 T _perf_fill
+0000000100055f50 T _streamvbyte_decode
+00000001000567dc T _streamvbyte_decode_branchy
+ok listed=0 picked=6 executed=6 passed=6 failed=0 skipped=0 refused=0
+976 cases passed, six encoder and opposite decoder pairs each
+ok listed=0 picked=6 executed=6 passed=6 failed=0 skipped=0 refused=0
+20f54dbf0ef541ac5f85e2694857c2cdf789581dfdea85497e30d1a380d27eac  svb.blood
+3e814bb3eb95d5d1be714622132cb58d233a593c2d19e3e1b9e7d050c852663d  verify.blood
+ccae7bb6f6b3520def53a1830a2a09d846e863ca56f70ec240102a14d1d798ba  cli.blood
+6ab7af65123fb0d5eafcb10e11c0c47c9a04385b2f8a519eaffd44f61697382a  package.blood
+d4ad69220bc5b703c9cf7e55a1b497c0dfb6d1f2dece6d0f0ad8308ba7fa1723  comparison/width/footprint.blood
+097613a96d17fb7ccf65f9555714a99823a3a57b686aa65ad15fca788c219738  comparison/width/package.blood
+912e5002ca0adaf842b1187b4825584cc2d6787fee53b08ae0312c7b30d959a7  comparison/width/run.blood
+ef00b8947df62475d59b502b0c47d9de69c060adf3a8aa1acc39c6a588c3cf12  comparison/width/report/footprint.blood
+6b4b2141f337e2f8254a5e3e5b1cd7f303dba25c5f169bc7f514a2b8bcab5d72  comparison/width/report/main.blood
+cb2090372ed936f1ba37c093c819739d87407905e93317a6b4ab35f0e9a9a8f4  comparison/width/report/package.blood
+79f3ca77aa89e5fdcae1d2a6747f570f349e24a9a6eb00080e3868bec4bf1ac6  comparison/width/Makefile
+734ab3b0ce5ca2f0ad414e3c9f7572a72f01cf7a429d05e9226bb61e6fb1ab2a  width/before.blood.txt
+8df0d02fc6ddd294209cba36ae93636ca64d43ce004eabc6fd1096801b3d3f37  comparison/frozen.csv
+9a2f501f892f1c89749a9713369ddb13077d76a327724ddbff4bfbb16e9f9d49  build/width-run
+8fbb66ecb25fe4c364c8b7c4b9ef8f4759bb2044940a829d348066c81181856c  build/svb
+8fbb66ecb25fe4c364c8b7c4b9ef8f4759bb2044940a829d348066c81181856c  build/width-clean/svb

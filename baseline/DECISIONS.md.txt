@@ -1,0 +1,25 @@
+# Implementation and build audit
+
+## Product
+
+[svb.blood](svb.blood) implements the codec, tables and validation. [cli.blood](cli.blood) owns argument parsing, demonstration and round-trip checks. [verify.blood](verify.blood) contains independent test cases. [package.blood](package.blood) has no FFI or dependencies. The CLI uses the Blood runtime and standard library. It has no C bridge, C fallback or generated C tables.
+
+The encoder requests worst-case capacity to permit overlapping vector stores without a separate sizing pass. Exact-sized compressed input works for both decoders. The checked decoder first counts fields, then decodes. This preserves the destination on rejection and costs a second control scan. An empty frame uses no data. Extra bytes and nonzero unused control fields fail validation. The upstream length validator ignores unused bits. Both allow nonminimal widths.
+
+## Exceptions and comparison boundary
+
+| Component and files | Constraint and choice | Alternative considered | Consequence |
+|---|---|---|---|
+| [Makefile](Makefile) | Make and shell invoke the Blood compiler, Git, Clang, ar and test executables. The Blood package cannot bootstrap its own compiler or build an unmodified foreign benchmark on its own. | A Blood build driver would still call these tools and require a separate bootstrap. | Make only orchestrates builds, checks and fresh processes. The product can build directly with Blood. Git, upstream sources and the archive are comparison-only. |
+| Original C in `comparison/upstream` and `comparison/sea_counters` | The baseline requires the original C implementation, its unit tests and its own perf harness. Both checkouts are pinned and unmodified. | Reimplementing the C benchmark in Blood alone would lose the requested baseline. | Clang compiles upstream files directly. The timing header is needed by perf and its fixture adapter. Neither checkout is needed by the product or report generator. |
+| [scalar.h](comparison/scalar.h) | Upstream selects ARM64 paths at compile time. The forced include loads ISA detection, undefines the two codec dispatch flags and renames exported functions for a second copy. | Using only Blood scalar or timing C tails would not compare full C scalar loops. | Same C sources and optimization. The scalar designation refers to the fallback algorithm. Ordinary compiler optimization stays on. No changes to upstream files. |
+| [fills.c](comparison/fills.c) | The exact upstream generators have C internal linkage and use host rand. Include perf.c with a private renamed main and expose only the four fill functions through one entry. | A Blood reimplementation could differ in RNG or evaluation order. | Only the comparison runner uses this shim, outside timing. Blood supplies the other datasets, wrapping prefix sums, hashes and all orchestration. |
+| [lab.blood](comparison/lab.blood), [run.blood](comparison/run.blood), [comparison manifest](comparison/package.blood) | Direct FFI calls access the C codecs and Darwin getrusage. The standard Blood clock cannot measure process peak RSS. The runner reads /bin/ps for load. | Logical byte counts alone would miss process memory effects. Subprocess timing would include startup. | The benchmark binary is macOS-specific. Both codec families run on the same thread. No profiler, privileged counter, background service or network is used during timing. |
+| [Report](report/report.blood) | Blood computes statistics, verifies row structure and writes Markdown, CSV and SVG. | Plotting libraries would add dependencies. | No non-Blood analysis runtime. The narrative report is a snapshot of the recorded run. |
+
+## Execution evidence
+
+- `make` builds `cli.main` with Blood release optimization level 3. The comparison package is separate. A fresh package with only the four root Blood files and an independent compiler database produced the same executable byte for byte. It ran the empty and wrapping examples and passed AddressSanitizer tests.
+- `otool -L build/svb` showed only libSystem. `nm` found no upstream codec or generator symbols in this binary. Disassembly showed ARM vector table lookups. [Audit output](results/audit.txt) records target flags, symbols and file hashes.
+- `make check` checks both Git revisions and tracked changes. It copies only the Blood codec and comparison Blood sources into `build/runner`, then links a private archive with native and scalar C objects and the fixture adapter. The resulting `build/compare` includes both sets of C symbols. The stock `build/perf` and `build/unit` use the native C objects and upstream 0124 and zigzag sources. They exclude the adapter, scalar copy and Blood.
+- `make report` builds `report.main` in its own package. It reads saved inputs and samples. Cross-checks include shape, order, byte counts, repetitions and matching per-call samples across implementations.

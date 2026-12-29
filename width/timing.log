@@ -1,0 +1,48 @@
+test "$(git -C comparison/upstream rev-parse HEAD)" = 6ac9df7ec17d5f9a4ab0ef1c14d7c59d6a118195
+test "$(git -C comparison/sea_counters rev-parse HEAD)" = 1d5478633f2ced0979bdd4d8aeb5718426e39138
+git -C comparison/upstream diff --exit-code HEAD
+git -C comparison/sea_counters diff --exit-code HEAD
+./build/width-run check
+check log
+check full
+check four
+check small
+check dense
+check sparse
+check mixed
+check sum-log
+check sum-full
+check sum-small
+./build/width-run measure
+Busy host (455.50000000000017 percent), waiting
+measure log
+measure full
+Busy host (451.60000000000014 percent), waiting
+measure four
+measure small
+measure dense
+measure sparse
+Busy host (499.99999999999994 percent), waiting
+measure mixed
+measure sum-log
+Busy host (463.90000000000015 percent), waiting
+measure sum-full
+Busy host (451.1000000000002 percent), waiting
+measure sum-small
+./build/width-run repeat
+repeat sum-small
+repeat sum-full
+repeat sum-log
+repeat mixed
+repeat sparse
+repeat dense
+repeat small
+repeat four
+repeat full
+repeat log
+./build/width-run footprint
+footprint log
+footprint full
+Busy host (470.30000000000007 percent), waiting
+footprint four
+footprint small

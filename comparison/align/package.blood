@@ -1,0 +1,9 @@
+Package {
+    name: "comparison"
+    entry: "lab.main"
+    caps: [.Net,.Random,.Scheduler,.Tty,.Clock,.Fs,.Process,.Env,.Stdio]
+    ffi: Ffi {
+        symbols: ["streamvbyte_*","scalar_*","perf_fill","getrusage","svba_offset","bcopy"]
+        macos: Link { libs: ["compare"], lib_dirs: ["."] }
+    }
+}

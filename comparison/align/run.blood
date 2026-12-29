@@ -1,0 +1,143 @@
+namespace lab
+
+priv extern service Branch {
+    fn copy(@ptr b:[u8],@ptr mut y:[u32],bytes:u64) = "bcopy";
+    fn src(@ptr b:[u8]) -> u64 = "svba_offset";
+    fn dst(@ptr y:[u32]) -> u64 = "svba_offset";
+    fn decode(@ptr b:[u8],@ptr mut y:[u32],n:u32) -> u64 = "streamvbyte_decode_branchy";
+}
+
+@inline(always)
+priv fn raw32(src:[u8],mut out:[u32]) {
+    for j in 0u64..4 {
+        std.simd.u32x8.load(src,j*32).store_slice(mut out,j*8)
+    }
+}
+
+priv fn decode(m:u64,t:svb.Tables,old:prior.Tables,b:[u8],len:u64,mut y:[u32]) -> u64 needs { C,Branch } {
+    let count=y.len().to_u32()
+    if m==0 { return Branch.decode(b,mut y,count) }
+    if m==1 { return prior.decode_trusted(old,b[0..len],mut y,false,0) }
+    if m==2 { return svb.decode_trusted(t,b[0..len],mut y,false,0) }
+    // Diagnostic controls. Run only on verified four-byte frames.
+    if m>=4 {
+        let p=(y.len()+3)/4
+        if m==4 {
+            Branch.copy(b[p..len],mut y,len-p)
+        } else {
+            for j in 0..y.len()/32 {
+                let chunk=b[p+j*128..p+j*128+128]
+                let q=j*32
+                raw32(chunk,mut y[q..q+32])
+            }
+        }
+        return len
+    }
+    C.decode(b,mut y,count)
+}
+
+priv fn exercise(t:svb.Tables,old:prior.Tables,k:u64,n:u64,rounds:u64,base:u64,layout:u64,host:f64,
+                 mut log:std.text.Builder) needs { C,Branch,std.sys.Host } fails { std.sys.IoError } {
+    let x=data(k,n)
+    let special=layout<20
+    let extra=if special { 128u64 } else { 0u64 }
+    let raw=Vec.filled(svb.bound(n.to_u32())+16+extra,0u8)
+    let dest=Vec.filled(n+extra/4,0u32)
+    let offsets=[0u64,4,16,64,1]
+    let ctrl=(n+3)/4
+    let u=if special { (offsets[layout/4]+128-(Branch.src(raw)+ctrl)%128)%128 } else { 0u64 }
+    let v=if special { ((offsets[layout%4]+128-Branch.dst(dest))%128)/4 } else { 0u64 }
+    let len=C.encode(x,n.to_u32(),mut raw[u..raw.len()])
+    let ip=(Branch.src(raw[u..raw.len()])+ctrl)%128
+    let op=Branch.dst(dest[v..v+n])
+    if special { assert ip==offsets[layout/4] && op==offsets[layout%4] }
+    assert u+len+16<=raw.len()
+    let manifest=std.sys.Fs.read_text("comparison/frozen.csv") ?? ""
+    assert std.text.contains(manifest,"${name(k)},$n,${hash(x)},$len,")
+    let labels=["branchy","prior","blood","default","bcopy","raw8"]
+    let ways=if special && k==2 { 6u64 } else { 4u64 }
+    if ways==6 {
+        assert n%32==0 && len==ctrl+4*n
+        for j in 0..ctrl { assert raw[u+j]==255 }
+    }
+    let reps=(1000000+n-1)/n
+    for m in 0..ways {
+        for i in 0..n { dest[v+i]=x[i]^1 }
+        assert decode(m,t,old,raw[u..raw.len()],len,mut dest[v..v+n])==len
+        for i in 0..n { assert x[i]==dest[v+i] }
+    }
+    if rounds==0 { return }
+    let expect=0u64
+    // Balanced order, reversed on successive rounds. All paths use the same addresses.
+    for r in 0..rounds+2 {
+        for j in 0..ways {
+            let slot=if r%2==0 { j } else { ways-1-j }
+            let m=(slot+r/2+k+base)%ways
+            let sink=0u64
+            let start=std.sys.Clock.now()
+            for h in 0..reps {
+                let used=decode(m,t,old,raw[u..raw.len()],len,mut dest[v..v+n])
+                sink+=used+dest[v+(h*997+len/2)%n].to_u64()
+            }
+            let elapsed=std.sys.Clock.now()-start
+            if r==0 && j==0 { expect=sink }
+            assert elapsed>0 && sink==expect
+            if r>=2 {
+                log.push_line("${name(k)},$n,$len,${labels[m]},${r-2},$j,$reps,$elapsed,$sink,$host,$ip,$op")
+            }
+        }
+    }
+}
+
+// Cases below parity in both prior sweeps.
+priv fn loss(k:u64,j:u64) -> bool {
+    k==2 || ((k==3 || k==7) && j<2) || ((k==5 || k==9) && j==3)
+}
+
+priv fn sweep(op:str) needs { std.sys.Host,C,Branch } fails { std.sys.IoError } {
+    let t=svb.tables()
+    let old=prior.tables()
+    let log=std.text.Builder.new()
+    log.push_line("dataset,n,bytes,method,round,position,reps,elapsed_ns,sink,host_pct,payload_mod128,dest_mod128")
+    let checking=op=="check"
+    let grid=op=="grid"
+    assert checking || grid || op=="measure" || op=="repeat"
+    let rounds=if checking { 0u64 } else { 24u64 }
+    let base=if op=="repeat" { 3u64 } else { 0u64 }
+    let limit=95.0f64
+    let sizes=[1024u64,32768,500000,4194304]
+    for step in 0u64..40 {
+        let ix=if base==0 { step } else { 39-step }
+        let k=ix/4
+        let j=ix%4
+        if grid && !loss(k,j) { continue }
+        let layouts=if grid || (checking && loss(k,j)) { 20u64 } else { 1u64 }
+        // A spike invalidates all methods for that batch. Smaller batches
+        // keep the longest alignment trials inside the sampled interval.
+        let per=if grid { 4u64 } else { layouts }
+        let first=0u64
+        while first<layouts {
+            let host=if checking { 0.0f64 } else { wait_host(limit)? }
+            let batch=std.text.Builder.new()
+            for slot in first..first+per {
+                let layout=if layouts==1 { 20u64 } else { (slot*7+ix)%20 }
+                exercise(t,old,k,sizes[j],rounds,base+slot,layout,host,mut batch)?
+            }
+            if checking { break }
+            let after=load()?
+            if after>=limit {
+                std.sys.Stdio.eprintln("Retry $ix $first $host $after")
+                continue
+            }
+            std.sys.Stdio.eprintln("$op $ix $first $host $after")
+            log.push_str(batch.to_str())
+            first+=per
+        }
+        if !checking && (grid || step%4==3) {
+            std.sys.Fs.write_atomic("align/$op.csv",log.view_of())?
+        }
+    }
+}
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    provide { std.Unsafe } { provide { C,Branch } { sweep(std.sys.Env.arg(0) ?? "check")? } }
+}

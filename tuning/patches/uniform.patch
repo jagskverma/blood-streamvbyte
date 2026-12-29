@@ -1,0 +1,19 @@
+--- build/pair.txt
++++ build/uniform.txt
+@@ -139,6 +139,16 @@
+     let bits=keys
+     let pos=0u64
+     if !delta {
++        if keys==18446744073709551615 {
++            for j in 0u64..8 { std.simd.u32x4.load(src,16*j).store_slice(mut out,4*j) }
++            return 128
++        }
++        if keys==(keys&255)*0x0101010101010101 {
++            let key=keys&255
++            let stride=t.size[key].to_u64()
++            for j in 0u64..8 { group(t,src,(j*stride)&127,key).store_slice(mut out,j*4) }
++            return 8*stride
++        }
+         for j in 0u64..8 {
+             let key=bits&255
+             group(t,src,pos&127,key).store_slice(mut out,j*4)

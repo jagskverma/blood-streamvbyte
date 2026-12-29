@@ -1,0 +1,177 @@
+@inline(never)
+priv fn one_mixed(t:Tables,key:u64,src:[u8],mut out:[u32]) -> u64 {
+    mixed32(t,key,src,mut out)
+}
+
+pub fn loopw(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn loopf(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    for j in 0..n/32 {
+        let key=std.bytes.load_u64_le(src,j*8)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[j*32..j*32+32])
+            p+=128
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[j*32..j*32+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn split(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else {
+            if p+144>src.len() { break }
+            p+=one_mixed(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn splitf(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    for j in 0..n/32 {
+        let key=std.bytes.load_u64_le(src,j*8)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[j*32..j*32+32])
+            p+=128
+        } else {
+            if p+144>src.len() { break }
+            p+=one_mixed(t,key,src[p..p+144],mut out[j*32..j*32+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn groups(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else {
+            if p+128>src.len() { break }
+            let bits=key
+            for k in 0u64..8 {
+                let code=bits&255
+                group(t,src,p,code).store_slice(mut out,i+k*4)
+                p+=t.size[code].to_u64()
+                bits=bits>>8
+            }
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn heads(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else {
+            if p+16>src.len() { break }
+            group(t,src,p,key&255).store_slice(mut out,i)
+            p+=t.size[key&255].to_u64()
+            i+=4
+            continue
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn pre(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n && std.bytes.load_u64_le(src,i/4)==0xffffffffffffffff {
+        wide(src[p..p+128],mut out[i..i+32])
+        p+=128
+        i+=32
+    }
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+pub fn stage(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    let i=0u64
+    while i+32<=n {
+        let key=std.bytes.load_u64_le(src,i/4)
+        if key==0xffffffffffffffff {
+            let a=std.simd.u32x8.load(src,p)
+            let b=std.simd.u32x8.load(src,p+32)
+            let c=std.simd.u32x8.load(src,p+64)
+            let d=std.simd.u32x8.load(src,p+96)
+            a.store_slice(mut out,i)
+            b.store_slice(mut out,i+8)
+            c.store_slice(mut out,i+16)
+            d.store_slice(mut out,i+24)
+            p+=128
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,key,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    if i==n { return p }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}

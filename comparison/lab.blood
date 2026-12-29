@@ -1,0 +1,137 @@
+namespace lab
+
+priv extern service C {
+    fn encode(@ptr x:[u32],n:u32,@ptr mut b:[u8]) -> u64 = "streamvbyte_encode";
+    fn decode(@ptr b:[u8],@ptr mut x:[u32],n:u32) -> u64 = "streamvbyte_decode";
+    fn diff(@ptr x:[u32],n:u32,@ptr mut b:[u8],p:u32) -> u64 = "streamvbyte_delta_encode";
+    fn sum(@ptr b:[u8],@ptr mut x:[u32],n:u32,p:u32) -> u64 = "streamvbyte_delta_decode";
+    fn scalar(@ptr x:[u32],n:u32,@ptr mut b:[u8]) -> u64 = "scalar_encode";
+    fn read(@ptr b:[u8],@ptr mut x:[u32],n:u32) -> u64 = "scalar_decode";
+    fn sd(@ptr x:[u32],n:u32,@ptr mut b:[u8],p:u32) -> u64 = "scalar_delta_encode";
+    fn ss(@ptr b:[u8],@ptr mut x:[u32],n:u32,p:u32) -> u64 = "scalar_delta_decode";
+    fn valid(@ptr b:[u8],bytes:u64,n:u32) -> bool = "streamvbyte_validate_stream";
+    fn fill(kind:u32,@ptr mut x:[u32],n:u64) = "perf_fill";
+    fn rss(who:i32,@ptr mut buf:[i64]) -> i32 = "getrusage";
+}
+
+priv fn name(k:u64) -> str {
+    let labels=["log","full","four","small","dense","sparse","mixed","sum-log","sum-full","sum-small"]
+    labels[k].clone()
+}
+
+priv fn data(k:u64,n:u64) -> Vec<u32> needs { C } {
+    let x=Vec.filled(n,0u32)
+    if n==0 { return x }
+    if k<4 { C.fill(k.to_u32(),mut x,n); return x }
+    if k>=7 {
+        let kind=if k==9 { 3u32 } else { (k-7).to_u32() }
+        C.fill(kind,mut x,n)
+        for i in 1..n { x[i]=x[i].wrapping_add(x[i-1]) }
+        return x
+    }
+    let seed=0x7a6d1234u32
+    let last=0u32
+    for i in 0..n {
+        seed^=seed<<13
+        seed^=seed>>17
+        seed^=seed<<5
+        if k==4 { last+=1+(seed&3) }
+        if k==5 { last+=1+(seed&1023) }
+        if k==6 { last=seed>>((seed&3)*8) }
+        x[i]=last
+    }
+    x
+}
+
+priv fn hash(x:[u32]) -> u64 {
+    let h=14695981039346656037u64
+    for v in x { h=(h^v.to_u64()).wrapping_mul(1099511628211) }
+    h
+}
+
+// Even methods call C, odd methods call Blood. Pairs select the same API contract.
+priv fn compress(t:svb.Tables,x:[u32],mut b:[u8],d:bool,p:u32,m:u64) -> u64 needs { C } {
+    let n=x.len().to_u32()
+    if m==0 { return if d { C.sd(x,n,mut b,p) } else { C.scalar(x,n,mut b) } }
+    if m==1 { return svb.scalar_encode(x,mut b,d,p) }
+    if m==3 || m==7 { return svb.encode_trusted(t,x,mut b,d,p) }
+    if m==5 { return svb.encode(t,x,mut b,d,p) ?? 0u64 }
+    if m==4 && b.len()<svb.bound(n)+16 { return 0 }
+    if d { C.diff(x,n,mut b,p) } else { C.encode(x,n,mut b) }
+}
+
+priv fn expand(t:svb.Tables,b:[u8],len:u64,mut y:[u32],d:bool,p:u32,m:u64) -> u64 needs { C } {
+    let n=y.len().to_u32()
+    if m==0 { return if d { C.ss(b,mut y,n,p) } else { C.read(b,mut y,n) } }
+    if m==1 { return svb.scalar_decode(b[0..len],mut y,d,p) }
+    if m==3 || m==7 { return svb.decode_trusted(t,b[0..len],mut y,d,p) }
+    if m==5 { return svb.decode(t,b[0..len],mut y,n,d,p) ?? 0u64 }
+    if m==4 && !C.valid(b,len,n) { return 0 }
+    if d { C.sum(b,mut y,n,p) } else { C.decode(b,mut y,n) }
+}
+
+priv fn check(t:svb.Tables,x:[u32],d:bool,p:u32) -> u64 needs { C } {
+    let n=x.len()
+    let cap=svb.bound(n.to_u32())+16
+    let b=Vec.filled(cap,0u8)
+    let refbuf=Vec.filled(cap,0u8)
+    let len=compress(t,x,mut refbuf,d,p,2)
+    assert len+16<=cap && C.valid(refbuf,len,n.to_u32())
+    for m in 0u64..6 {
+        assert compress(t,x,mut b,d,p,m)==len
+        for i in 0..len { assert b[i]==refbuf[i] }
+        let y=Vec.filled(n+1,3735928559u32)
+        let used=if m%2==0 {
+            expand(t,refbuf,len,mut y[0..n],d,p,m+1)
+        } else {
+            expand(t,b,len,mut y[0..n],d,p,m-1)
+        }
+        assert used==len && y[n]==3735928559
+        for i in 0..n { assert y[i]==x[i] }
+    }
+    len
+}
+
+priv fn verify(t:svb.Tables) needs { C,std.sys.Host } fails { std.sys.IoError } {
+    let edge=[0u32,1,254,255,256,257,65535,65536,65537,16777215,16777216,16777217,2147483648,4294967295,0,0]
+    let z=Vec.filled(133,0u32)
+    let count=0u64
+    for i in 0..z.len() { z[i]=edge[i%16] }
+    for d in [false,true] {
+        for n in 0u64..134 {
+            let a=check(t,z[0..n],d,4294967295)
+            let b=check(t,Vec.filled(n,42u32),d,42)
+            assert a>=n && b>=n
+            count+=2
+        }
+        for k in 0u64..10 {
+            let x=data(k,1031)
+            for n in [3u64,4,5,31,32,33,63,64,65,127,128,129,255,256,257,1023,1024,1031] {
+                assert check(t,x[0..n],d,17)>0
+                count+=1
+            }
+        }
+    }
+    let manifest=std.text.Builder.new()
+    manifest.push_str("dataset,n,word_hash,plain_bytes,delta_bytes\n")
+    for k in 0u64..10 {
+        for n in [1024u64,32768,500000,4194304] {
+            let x=data(k,n)
+            let a=check(t,x,false,0)
+            let b=check(t,x,true,0)
+            manifest.push_str("${name(k)},$n,${hash(x)},$a,$b\n")
+            count+=2
+        }
+    }
+    std.sys.Fs.write_atomic("results/inputs.csv",manifest.view_of())?
+    std.sys.Stdio.write_out("$count cases passed, six encoder and opposite decoder pairs each\n")?
+}
+
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    provide { std.Unsafe } { provide { C } {
+        let op=std.sys.Env.arg(0) ?? "check"
+        if op=="bench" { run()? } else if op=="memory" { memory()? }
+        else if op=="quiet" { std.sys.Stdio.eprintln(quiet()?) }
+        else { assert op=="check"; verify(svb.tables())? }
+    } }
+}

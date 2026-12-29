@@ -1,0 +1,264 @@
+namespace verify
+
+test "README and delta golden bytes" {
+    let t=svb.tables()
+    let b=Vec.filled(34,0u8)
+    assert svb.encode(t,[0u32,100,200,300,400,500,600,700],mut b,false,99) is .Some(15)
+    assert std.enc.hex_str(b[0..15])=="40550064c82c019001f4015802bc02"
+    assert svb.encode(t,[0u32,0,256,255],mut b,true,4294967295) is .Some(9)
+    assert std.enc.hex_str(b[0..9])=="d001000001ffffffff"
+}
+
+test "exact frames and atomic rejection" {
+    let t=svb.tables()
+    let b=Vec.filled(100,0u8)
+    let x=Vec.filled(17,65536u32)
+    let n=svb.encode(t,x,mut b,false,0) ?? 0u64
+    assert n==56
+    for delta in [true,false] {
+        for k in 0..n {
+            assert svb.decode(t,b[0..k],mut x,17,delta,0) is .None
+        }
+        assert svb.decode(t,b[0..n+1],mut x,17,delta,0) is .None
+        assert svb.decode(t,b[0..n],mut x[0..16],17,delta,0) is .None
+        assert svb.decode(t,[4u8,1],mut x,1,delta,0) is .None
+        assert svb.decode(t,[3u8,1],mut x,1,delta,0) is .None
+        assert svb.decode(t,[0u8],mut x,0,delta,0) is .None
+        assert svb.decode(t,[],mut x,0,delta,0) is .Some(0)
+        assert svb.encode(t,x,mut b[0..72],delta,0) is .None
+    }
+    assert !svb.valid(t,[],4294967295)
+    assert svb.bound(4294967295)==18253611004
+    for i in 0..x.len() { assert x[i]==65536 }
+    assert svb.decode(t,[1u8,5,0],mut x,1,false,0) is .Some(3)
+    assert x[0]==5 && x[1]==65536
+}
+
+test "every control, both modes, exact buffers and tails" {
+    let t=svb.tables()
+    let values=[255u32,256,65536,16777216]
+    for key in 0u64..256 {
+        for delta in [false,true] {
+            let x=Vec.filled(163,0u32)
+            let last=4294967295u32
+            for j in 0..x.len() {
+                let v=values[(key>>(2*(j%4)))&3]
+                last=if delta { last.wrapping_add(v) } else { v }
+                x[j]=last
+            }
+            for m in [16u64,17,18,19,31,32,33,63,64,65,143,144,145,163] {
+                let a=Vec.filled(svb.bound(m.to_u32()),0u8)
+                let b=Vec.filled(a.len(),0u8)
+                let n=svb.scalar_encode(x[0..m],mut a,delta,4294967295)
+                assert svb.encode(t,x[0..m],mut b,delta,4294967295) is .Some(n2) && n==n2
+                assert a[0].to_u64()==key
+                for j in 0..n { assert a[j]==b[j] }
+                let y=Vec.filled(m,0u32)
+                let exact=a.slice(0,n)
+                assert (svb.decode(t,exact,mut y,m.to_u32(),delta,4294967295) ?? 0u64)==n
+                for j in 0..m { assert y[j]==x[j] }
+            }
+        }
+    }
+}
+
+test "vector validation across blocks and tail, unaligned subframes" {
+    let t=svb.tables()
+    let b=Vec.filled(580,0u8)
+    let x=Vec.filled(135,4294967295u32)
+    for n in [63u64,64,65,127,128,129,130,131,132,133] {
+        let cap=svb.bound(n.to_u32())
+        assert (svb.encode(t,x[0..n],mut b[1..cap+1],false,0) ?? 0u64)==cap
+        assert b[0]==0 && b[cap+1]==0
+        let y=Vec.filled(n+2,0u32)
+        assert (svb.decode(t,b[1..cap+1],mut y[1..n+1],n.to_u32(),false,0) ?? 0u64)==cap
+        for j in 0..n { assert y[j+1]==4294967295 }
+        assert y[0]==0 && y[n+1]==0
+        for j in 0..(n+3)/4 {
+            b[1+j]^=1
+            assert !svb.valid(t,b[1..cap+1],n.to_u32())
+            b[1+j]^=1
+        }
+    }
+}
+
+test "mixed blocks, carry between frames and atomic failures near fast path" {
+    let t=svb.tables()
+    let x=Vec.filled(1030,0u32)
+    let seed=0x87abc123u32
+    let last=4294967279u32
+    for i in 0..x.len() {
+        seed=seed.wrapping_mul(1664525).wrapping_add(1013904223)
+        last=last.wrapping_add(seed>>((i/4%4)*8).to_u32())
+        x[i]=last
+    }
+    for d in [false,true] {
+        for m in [32u64,33,63,64,65,127,128,129,255,511,1025] {
+            let cap=svb.bound(m.to_u32())
+            let a=Vec.filled(cap,0u8)
+            let b=Vec.filled(cap+2,0xa5u8)
+            let n=svb.scalar_encode(x[1..m+1],mut a,d,x[0])
+            assert (svb.encode(t,x[1..m+1],mut b[1..cap+1],d,x[0]) ?? 0u64)==n
+            assert b[0]==165 && b[cap+1]==165
+            for j in 0..n { assert b[j+1]==a[j] }
+            let y=Vec.filled(m+2,42u32)
+            for cut in 0..n { assert svb.decode(t,b[1..cut+1],mut y,m.to_u32(),d,x[0]) is .None }
+            for j in 0..m+2 { assert y[j]==42 }
+            assert (svb.decode(t,b[1..n+1],mut y[1..m+1],m.to_u32(),d,x[0]) ?? 0u64)==n
+            assert y[0]==42 && y[m+1]==42
+            for j in 1..m+1 { assert x[j]==y[j] }
+        }
+    }
+}
+
+test "plain width runs, irregular controls, offset buffers and exact ends" {
+    let t=svb.tables()
+    let bases=[0u32,256,65536,16777216]
+    for n in [31u64,32,33,63,64,65,1023,1024,1025,2049,4095,4096,4097,8193,16451] {
+        let x=Vec.filled(n,0u32)
+        let dst=Vec.filled(n+2,0u32)
+        let src=Vec.filled(svb.bound(n.to_u32())+20,0xeeu8)
+        for mode in 0u64..7 {
+            for j in 0..n {
+                let w=if mode<4 { mode } else if mode==4 { j/1024%4 }
+                      else if mode==5 { if j%509==0 { 1u64 } else { 3u64 } }
+                      else { (j+(j/4)%3)%4 }
+                x[j]=bases[w]+(j%251).to_u32()
+            }
+            let len=svb.scalar_encode(x,mut src[3..src.len()],false,0)
+            for j in 0..n+2 { dst[j]=0xffffffff }
+            assert svb.decode(t,src[3..2+len],mut dst,n.to_u32(),false,0) is .None
+            for j in 0..n+2 { assert dst[j]==0xffffffff }
+            let exact=src.slice(3,3+len)
+            assert (svb.decode(t,exact,mut dst[1..n+1],n.to_u32(),false,91) ?? 0u64)==len
+            for j in 0..n { assert x[j]==dst[j+1]; dst[j+1]=0xffffffff }
+            assert svb.decode_trusted(t,src[3..src.len()],mut dst[1..n+1],false,0)==len
+            for j in 0..n { assert x[j]==dst[j+1] }
+            assert dst[0]==0xffffffff && dst[n+1]==0xffffffff
+        }
+    }
+}
+
+test "plain SIMD preserves offset output guards for complete pages and residual blocks" {
+    let t=svb.tables()
+    for n in [32u64,1024,2048,2049,4131] {
+        let x=Vec.filled(n,0u32)
+        let capacity=svb.bound(n.to_u32())
+        let src=Vec.filled(capacity+128,0x5au8)
+        let dst=Vec.filled(n+34,0xdeadbeefu32)
+        for mode in 0u64..3 {
+            for i in 0..n {
+                let v=i.to_u32().wrapping_mul(0x9e3779b9)
+                x[i]=if mode==0 { v|0x01000000 } else if mode==1 { v&255 }
+                     else if i%2048==2047 { 7u32 } else { v|0x01000000 }
+            }
+            for u in [0u64,1,4,16,64] {
+                let len=svb.scalar_encode(x,mut src[u..u+capacity],false,0)
+                for q in [1u64,2,5,17] {
+                    for j in 0..n+34 { dst[j]=0xdeadbeef }
+                    assert svb.decode_trusted(t,src[u..u+len],mut dst[q..q+n],false,0)==len
+                    for j in 0..q { assert dst[j]==0xdeadbeef }
+                    for j in 0..n { assert dst[q+j]==x[j] }
+                    for j in q+n..n+34 { assert dst[j]==0xdeadbeef }
+                }
+            }
+        }
+    }
+}
+
+test "four-byte runs stop at a narrow field anywhere in the next page" {
+    let t=svb.tables()
+    let n=10245u64
+    let x=Vec.filled(n,0u32)
+    let y=Vec.filled(n,0u32)
+    let frame=Vec.filled(svb.bound(n.to_u32())+1,0u8)
+    for i in 0..n { x[i]=0xff000000|i.to_u32() }
+    for k in [2048u64,2049,2051,2079,2080,4095,4096,6143,6144,8191,10239,10244] {
+        x[k]=31
+        let bytes=svb.scalar_encode(x,mut frame[1..frame.len()],false,0)
+        assert (svb.decode(t,frame[1..bytes+1],mut y,n.to_u32(),false,0) ?? 0u64)==bytes
+        for j in 0..n { assert y[j]==x[j] }
+        x[k]=0xff000000|k.to_u32()
+    }
+}
+
+test "minimum length requires one-byte fields, checked even on exact SIMD batches" {
+    let t=svb.tables()
+    for n in [32u64,64,96,1024,2016,2048,2080,32768] {
+        let p=n/4
+        let src=Vec.filled(p+n,0u8)
+        let dst=Vec.filled(n+2,0xdeadbeefu32)
+        for j in 0..n { src[p+j]=(j%256).to_u8() }
+        for k in [0u64,p/2,p-1] {
+            src[k]=0x40
+            assert svb.decode(t,src,mut dst[1..n+1],n.to_u32(),false,0) is .None
+            for j in 0..n+2 { assert dst[j]==0xdeadbeef }
+            src[k]=0
+        }
+        assert (svb.decode(t,src,mut dst[1..n+1],n.to_u32(),false,0) ?? 0u64)==p+n
+        for j in 0..n { assert dst[j+1]==(j%256).to_u32() }
+        assert dst[0]==0xdeadbeef && dst[n+1]==0xdeadbeef
+    }
+}
+
+test "short four-byte copies stop at narrower fields and ignore trailing storage" {
+    let t=svb.tables()
+    for n in [31u64,32,33,63,64,65,95,96,127,128,129,1024,2047,2048] {
+        let x=Vec.filled(n,0u32)
+        for j in 0..n { x[j]=0xf0000000|j.to_u32() }
+        let max=svb.bound(n.to_u32())
+        let buf=Vec.filled(max+1,0x77u8)
+        let out=Vec.filled(n+2,0xdeadbeefu32)
+        for k in [0u64,1,3,4,28,30,31,32,33,n/2,n-5,n-1] {
+            if k>=n { continue }
+            let saved=x[k]
+            for narrow in [0u32,256,65536] {
+                x[k]=narrow
+                let used=svb.scalar_encode(x,mut buf[1..max+1],false,0)
+                for end in [used,max] {
+                    for j in 0..n { out[j+1]=0xdeadbeef }
+                    assert svb.decode_trusted(t,buf[1..end+1],mut out[1..n+1],false,0)==used
+                    for j in 0..n { assert out[j+1]==x[j] }
+                    assert out[0]==0xdeadbeef && out[n+1]==0xdeadbeef
+                }
+            }
+            x[k]=saved
+        }
+    }
+}
+
+test "a repeated key may still mix widths within each group of four" {
+    let t=svb.tables()
+    let x=Vec.filled(96,0u32)
+    let y=Vec.filled(96,0u32)
+    let src=Vec.filled(svb.bound(96),0u8)
+    let base=[0u32,256,65536,16777216]
+    for key in 0u64..256 {
+        for j in 0u64..96 {
+            x[j]=base[(key>>(2*(j%4)))&3]+j.to_u32()
+            y[j]=0xdeadbeef
+        }
+        let used=svb.scalar_encode(x,mut src,false,0)
+        assert (svb.decode(t,src[0..used],mut y,96,false,0) ?? 0u64)==used
+        for j in 0u64..96 { assert y[j]==x[j] }
+    }
+}
+
+test "wide copies resume across the 128 KiB limit and stop before a narrow field" {
+    let t=svb.tables()
+    let n=67587u64
+    let x=Vec.filled(n,0u32)
+    let y=Vec.filled(n+1,0xdeadbeefu32)
+    let b=Vec.filled(svb.bound(n.to_u32()),0u8)
+    for i in 0..n { x[i]=0xf0000000|i.to_u32() }
+    for k in [32767u64,32768,32769,65535,65536,65537,n-1] {
+        let saved=x[k]
+        x[k]=1
+        let len=svb.scalar_encode(x,mut b,false,0)
+        for j in 0..n { y[j]=0xdeadbeef }
+        assert (svb.decode(t,b[0..len],mut y,n.to_u32(),false,0) ?? 0u64)==len
+        for j in 0..n { assert x[j]==y[j] }
+        assert y[n]==0xdeadbeef
+        x[k]=saved
+    }
+}

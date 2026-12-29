@@ -1,0 +1,5 @@
+# StreamVByte state · 29 December 2026
+
+- [Plain decode](svb.blood) widens minimum-length frames directly, specializes short wide and packed loops, and limits verified four-byte copies to 128 KiB. API, wire format and dependencies are unchanged. The isolated CLI matches the product byte for byte. [Decisions](DECISIONS.md#short-decoder-and-dense-id-follow-up).
+- The [study](short/REPORT.md) reached 40/40 vs branchy C in selection and 38/40 in both fresh runs. The main median was 1.155×, with 28 leads of at least 10%. Dense at 1,024 reached 1.038× the pre-regression decoder, with order sensitivity. The largest decline vs the immediately prior version was dense at 32,768, at 0.982×.
+- Consistent 40/40 remains open. The main misses were small and sum-log at 32,768. Test order and alignment matter near parity. A four-byte check inside mixed pages hurt full-range throughput. Keep the current mixed kernel. [Commands](README.md#reproduce-the-short-decoder-study) and [audit](short/audit.txt). All timing jobs finished locally.

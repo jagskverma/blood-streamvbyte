@@ -1,0 +1,126 @@
+--- build/align.txt
++++ svb.blood
+@@ -16,6 +16,8 @@
+         for j in 0u64..4 {
+             let width=1+((key>>(2*j))&3)
+             for k in 0..width {
++                // The last field can always copy all four bytes. The next store
++                // overwrites any unused bytes. Only the first six bits select a mask.
+                 if key>=192 { pack[16*(key-192)+p]=(4*j+k).to_u8() }
+                 expand[16*key+4*j+k]=p.to_u8()
+                 p+=1
+@@ -33,11 +35,13 @@
+ 
+ @inline(always)
+ priv fn control(v:simd<u32,4>) -> u64 {
++    // Each lane contributes (width << 8) | ((width - 1) << (2 * lane)).
++    // The low byte sums to the control, the upper byte to the payload length.
+     let small=std.simd.u32x4.select(v>255,
+-        std.simd.u32x4.from_array([513u32,516,528,576]),std.simd.u32x4.splat(256))
++        std.simd.u32x4.from_array([0x0201u32,0x0204,0x0210,0x0240]),std.simd.u32x4.splat(256))
+     let large=std.simd.u32x4.select(v>16777215,
+-        std.simd.u32x4.from_array([1027u32,1036,1072,1216]),
+-        std.simd.u32x4.from_array([770u32,776,800,896]))
++        std.simd.u32x4.from_array([0x0403u32,0x040c,0x0430,0x04c0]),
++        std.simd.u32x4.from_array([0x0302u32,0x0308,0x0320,0x0380]))
+     std.simd.u32x4.select(v>65535,large,small).reduce_add().to_u64()
+ }
+ 
+@@ -100,16 +104,22 @@
+ }
+ 
+ @inline(always)
++priv fn differences(v:simd<u32,4>,mut previous:simd<u32,4>) -> simd<u32,4> {
++    let before=std.simd.u32x4.from_array([previous.lane(3),v.lane(0),v.lane(1),v.lane(2)])
++    previous=v
++    v.wrapping_sub(before)
++}
++
++// A group starts at most 7*16 = 112 bytes into the payload. The mask makes
++// that range explicit to the optimizer. With 144 bytes any 7-bit offset
++// permits a 16-byte access. The short loops below handle exact-sized tails.
++@inline(always)
+ priv fn pack32(t:Tables,x:[u32],mut dst:[u8],keypos:u64,pos:u64,delta:bool,mut previous:simd<u32,4>) -> u64 {
+     assert keypos+8<=dst.len()
+     let written=0u64
+     for j in 0u64..8 {
+         let v=std.simd.u32x4.load_slice(x,4*j)
+-        if delta {
+-            let before=std.simd.u32x4.from_array([previous.lane(3),v.lane(0),v.lane(1),v.lane(2)])
+-            previous=v
+-            v=v.wrapping_sub(before)
+-        }
++        if delta { v=differences(v,mut previous) }
+         let info=control(v)
+         let key=info&255
+         dst[keypos+j]=key.to_u8()
+@@ -131,17 +141,13 @@
+     }
+     while i+4<=x.len() {
+         let v=std.simd.u32x4.load_slice(x,i)
+-        if delta {
+-            let before=std.simd.u32x4.from_array([previous.lane(3),v.lane(0),v.lane(1),v.lane(2)])
+-            previous=v
+-            v=v.wrapping_sub(before)
+-        }
++        if delta { v=differences(v,mut previous) }
+         let info=control(v)
+         let key=info&255
+         dst[i/4]=key.to_u8()
+         let mask=std.simd.u8x16.load(t.pack,(key&63)*16)
+         bytes(v).swizzle(mask).store(mut dst,p)
+-        p+=t.size[key].to_u64()
++        p+=info>>8
+         i+=4
+     }
+     put(x,mut dst,i,p,delta,previous.lane(3))
+@@ -160,20 +166,22 @@
+ }
+ 
+ @inline(always)
+-priv fn ends(keys:u64) -> u64 {
++priv fn group_ends(keys:u64) -> u64 {
++    // Sum four two-bit fields within each byte, then add four base bytes.
++    // Multiplication forms eight inclusive prefix sums. None exceeds 128,
++    // so no carry can cross a byte. Only the low 64 bits are needed.
+     let pairs=(keys&0x3333333333333333)+((keys>>2)&0x3333333333333333)
+     let lengths=(pairs&0x0f0f0f0f0f0f0f0f)+((pairs>>4)&0x0f0f0f0f0f0f0f0f)+0x0404040404040404
+     lengths.wrapping_mul(0x0101010101010101)
+ }
+ 
+ @inline(always)
+-priv fn block(t:Tables,keys:u64,src:[u8],mut out:[u32],delta:bool,mut carry:simd<u32,4>) -> u64 {
++priv fn unpack32(t:Tables,keys:u64,src:[u8],mut out:[u32],delta:bool,mut carry:simd<u32,4>) -> u64 {
+     let bits=keys
+     let pos=0u64
+-    let offsets=ends(keys)
+-    let cursor=offsets
++    let cursor=group_ends(keys)
+     if !delta {
+-        if keys==18446744073709551615 {
++        if keys==0xffffffffffffffff {
+             for j in 0u64..8 { std.simd.u32x4.load(src,16*j).store_slice(mut out,4*j) }
+             return 128
+         }
+@@ -200,6 +208,8 @@
+             let y=b.wrapping_add(carry)
+             a.wrapping_add(carry).store_slice(mut out,j*8)
+             y.store_slice(mut out,j*8+4)
++            // Broadcast the local pair sum before adding the prior carry.
++            // This leaves one vector addition on the dependency chain.
+             carry=carry.wrapping_add(std.simd.u32x4.splat(b.lane(3)))
+             pos=(cursor>>8)&255
+             cursor=cursor>>16
+@@ -215,9 +225,9 @@
+     let i=0u64
+     let p=(out.len()+3)/4
+     while i+32<=out.len() && p+144<=src.len() {
+-            let keys=std.bytes.load_u64_le(src,i/4)
+-            p+=block(t,keys,src[p..p+144],mut out[i..i+32],delta,mut carry)
+-            i+=32
++        let keys=std.bytes.load_u64_le(src,i/4)
++        p+=unpack32(t,keys,src[p..p+144],mut out[i..i+32],delta,mut carry)
++        i+=32
+     }
+     // Compute both local scans before adding the carry across groups.
+     while i+8<=out.len() && p+32<=src.len() {

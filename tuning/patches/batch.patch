@@ -1,0 +1,37 @@
+--- build/uniform.txt
++++ build/batch.txt
+@@ -101,10 +101,34 @@
+ }
+ 
+ @inline(always)
++priv fn pack32(t:Tables,x:[u32],mut dst:[u8],keypos:u64,pos:u64,delta:bool,mut previous:simd<u32,4>) -> u64 {
++    assert keypos+8<=dst.len()
++    let written=0u64
++    for j in 0u64..8 {
++        let v=std.simd.u32x4.load_slice(x,4*j)
++        if delta {
++            let before=std.simd.u32x4.from_array([previous.lane(3),v.lane(0),v.lane(1),v.lane(2)])
++            previous=v
++            v=v.wrapping_sub(before)
++        }
++        let key=control(v)&255
++        dst[keypos+j]=key.to_u8()
++        let mask=std.simd.u8x16.load(t.pack,key*16)
++        bytes(v).swizzle(mask).store(mut dst[pos..pos+144],written&127)
++        written+=t.size[key].to_u64()
++    }
++    written
++}
++
++@inline(always)
+ priv fn pack(t:Tables,x:[u32],mut dst:[u8],delta:bool,prev:u32) -> u64 {
+     let previous=std.simd.u32x4.splat(prev)
+     let i=0u64
+     let p=(x.len()+3)/4
++    while i+32<=x.len() && p+144<=dst.len() {
++        p+=pack32(t,x[i..i+32],mut dst,i/4,p,delta,mut previous)
++        i+=32
++    }
+     while i+4<=x.len() {
+         let v=std.simd.u32x4.load_slice(x,i)
+         if delta {

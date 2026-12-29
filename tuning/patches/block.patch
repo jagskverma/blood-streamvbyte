@@ -1,0 +1,33 @@
+--- build/fixed.txt
++++ build/block.txt
+@@ -135,10 +135,30 @@
+ }
+ 
+ @inline(always)
++priv fn block(t:Tables,keys:u64,src:[u8],mut out:[u32]) -> u64 {
++    let bits=keys
++    let pos=0u64
++    for j in 0u64..8 {
++        let key=bits&255
++        group(t,src,pos,key).store_slice(mut out,j*4)
++        pos+=1+(t.size[key].wrapping_sub(1)&15).to_u64()
++        bits=bits>>8
++    }
++    pos
++}
++
++@inline(always)
+ priv fn unpack(t:Tables,src:[u8],mut out:[u32],delta:bool,prev:u32) -> u64 {
+     let carry=std.simd.u32x4.splat(prev)
+     let i=0u64
+     let p=(out.len()+3)/4
++    if !delta {
++        while i+32<=out.len() && p+128<=src.len() {
++            let keys=std.bytes.load_u64_le(src,i/4)
++            p+=block(t,keys,src[p..p+128],mut out[i..i+32])
++            i+=32
++        }
++    }
+     // Compute both local scans before adding the carry across groups.
+     while i+8<=out.len() && p+32<=src.len() {
+         let k=src[i/4].to_u64()

@@ -1,0 +1,847 @@
+pub fn cap64(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Equal controls across 512 bytes allow one dispatch for 2,048 values.
+    // An irregular page avoids one unpredictable branch every 32 values.
+    while i+2048<=out.len() {
+        let word=std.bytes.load_u64_le(src,i/4)
+        let diff=0u64
+        let keys=src[i/4..i/4+512]
+        for j in 1u64..64 { diff|=std.bytes.load_u64_le(keys,j*8)^word }
+        let stop=i+2048
+        if diff==0 && word==0xffffffffffffffff {
+            if true {
+                // Coalesce only complete four-byte pages. Any zero bit in the
+                // AND identifies a narrower field. Revisit that page normally.
+                let end=stop
+                while end-i<16384 && end+2048<=out.len() {
+                    let other=src[end/4..end/4+512]
+                    let mask=0xffffffffffffffffu64
+                    for j in 0u64..64 { mask&=std.bytes.load_u64_le(other,8*j) }
+                    if mask!=0xffffffffffffffff { break }
+                    end+=2048
+                }
+                let next=p+(end-i)*4
+                copy_run(src[p..next],mut out[i..end])
+                p=next
+                i=end
+            } else {
+                while i<stop {
+                    wide(src[p..p+128],mut out[i..i+32])
+                    p+=128
+                    i+=32
+                }
+            }
+            continue
+        }
+        if diff==0 && word==0 {
+            while i<stop {
+                single(src[p..p+32],mut out[i..i+32])
+                p+=32
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0x5555555555555555 {
+            while i<stop {
+                halves(src[p..p+64],mut out[i..i+32])
+                p+=64
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0xaaaaaaaaaaaaaaaa {
+            while i<stop {
+                triples(src[p..p+96],mut out[i..i+32])
+                p+=96
+                i+=32
+            }
+            continue
+        }
+        // Leave room for the final 144-byte SIMD window, even at width four.
+        if p+8208<=src.len() {
+            while i<stop {
+                let k=std.bytes.load_u64_le(src,i/4)
+                p+=mixed32(t,k,src[p..p+144],mut out[i..i+32])
+                i+=32
+            }
+            continue
+        }
+        break
+    }
+    // A leading run of one-byte values can bypass the full dispatch.
+    while i+32<=out.len() && std.bytes.load_u64_le(src,i/4)==0 {
+        single(src[p..p+32],mut out[i..i+32])
+        p+=32
+        i+=32
+    }
+    // Short streams and partial pages. Check the copy case first. Rotation
+    // rejects all non-repeating control words with one comparison.
+    while i+32<=out.len() {
+        let keys=std.bytes.load_u64_le(src,i/4)
+        if keys==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if keys!=keys.rotate_right(8) {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        } else if keys==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if keys==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if keys==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+
+pub fn cap128(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Equal controls across 512 bytes allow one dispatch for 2,048 values.
+    // An irregular page avoids one unpredictable branch every 32 values.
+    while i+2048<=out.len() {
+        let word=std.bytes.load_u64_le(src,i/4)
+        let diff=0u64
+        let keys=src[i/4..i/4+512]
+        for j in 1u64..64 { diff|=std.bytes.load_u64_le(keys,j*8)^word }
+        let stop=i+2048
+        if diff==0 && word==0xffffffffffffffff {
+            if true {
+                // Coalesce only complete four-byte pages. Any zero bit in the
+                // AND identifies a narrower field. Revisit that page normally.
+                let end=stop
+                while end-i<32768 && end+2048<=out.len() {
+                    let other=src[end/4..end/4+512]
+                    let mask=0xffffffffffffffffu64
+                    for j in 0u64..64 { mask&=std.bytes.load_u64_le(other,8*j) }
+                    if mask!=0xffffffffffffffff { break }
+                    end+=2048
+                }
+                let next=p+(end-i)*4
+                copy_run(src[p..next],mut out[i..end])
+                p=next
+                i=end
+            } else {
+                while i<stop {
+                    wide(src[p..p+128],mut out[i..i+32])
+                    p+=128
+                    i+=32
+                }
+            }
+            continue
+        }
+        if diff==0 && word==0 {
+            while i<stop {
+                single(src[p..p+32],mut out[i..i+32])
+                p+=32
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0x5555555555555555 {
+            while i<stop {
+                halves(src[p..p+64],mut out[i..i+32])
+                p+=64
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0xaaaaaaaaaaaaaaaa {
+            while i<stop {
+                triples(src[p..p+96],mut out[i..i+32])
+                p+=96
+                i+=32
+            }
+            continue
+        }
+        // Leave room for the final 144-byte SIMD window, even at width four.
+        if p+8208<=src.len() {
+            while i<stop {
+                let k=std.bytes.load_u64_le(src,i/4)
+                p+=mixed32(t,k,src[p..p+144],mut out[i..i+32])
+                i+=32
+            }
+            continue
+        }
+        break
+    }
+    // A leading run of one-byte values can bypass the full dispatch.
+    while i+32<=out.len() && std.bytes.load_u64_le(src,i/4)==0 {
+        single(src[p..p+32],mut out[i..i+32])
+        p+=32
+        i+=32
+    }
+    // Short streams and partial pages. Check the copy case first. Rotation
+    // rejects all non-repeating control words with one comparison.
+    while i+32<=out.len() {
+        let keys=std.bytes.load_u64_le(src,i/4)
+        if keys==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if keys!=keys.rotate_right(8) {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        } else if keys==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if keys==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if keys==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+
+pub fn cap256(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Equal controls across 512 bytes allow one dispatch for 2,048 values.
+    // An irregular page avoids one unpredictable branch every 32 values.
+    while i+2048<=out.len() {
+        let word=std.bytes.load_u64_le(src,i/4)
+        let diff=0u64
+        let keys=src[i/4..i/4+512]
+        for j in 1u64..64 { diff|=std.bytes.load_u64_le(keys,j*8)^word }
+        let stop=i+2048
+        if diff==0 && word==0xffffffffffffffff {
+            if true {
+                // Coalesce only complete four-byte pages. Any zero bit in the
+                // AND identifies a narrower field. Revisit that page normally.
+                let end=stop
+                while end-i<65536 && end+2048<=out.len() {
+                    let other=src[end/4..end/4+512]
+                    let mask=0xffffffffffffffffu64
+                    for j in 0u64..64 { mask&=std.bytes.load_u64_le(other,8*j) }
+                    if mask!=0xffffffffffffffff { break }
+                    end+=2048
+                }
+                let next=p+(end-i)*4
+                copy_run(src[p..next],mut out[i..end])
+                p=next
+                i=end
+            } else {
+                while i<stop {
+                    wide(src[p..p+128],mut out[i..i+32])
+                    p+=128
+                    i+=32
+                }
+            }
+            continue
+        }
+        if diff==0 && word==0 {
+            while i<stop {
+                single(src[p..p+32],mut out[i..i+32])
+                p+=32
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0x5555555555555555 {
+            while i<stop {
+                halves(src[p..p+64],mut out[i..i+32])
+                p+=64
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0xaaaaaaaaaaaaaaaa {
+            while i<stop {
+                triples(src[p..p+96],mut out[i..i+32])
+                p+=96
+                i+=32
+            }
+            continue
+        }
+        // Leave room for the final 144-byte SIMD window, even at width four.
+        if p+8208<=src.len() {
+            while i<stop {
+                let k=std.bytes.load_u64_le(src,i/4)
+                p+=mixed32(t,k,src[p..p+144],mut out[i..i+32])
+                i+=32
+            }
+            continue
+        }
+        break
+    }
+    // A leading run of one-byte values can bypass the full dispatch.
+    while i+32<=out.len() && std.bytes.load_u64_le(src,i/4)==0 {
+        single(src[p..p+32],mut out[i..i+32])
+        p+=32
+        i+=32
+    }
+    // Short streams and partial pages. Check the copy case first. Rotation
+    // rejects all non-repeating control words with one comparison.
+    while i+32<=out.len() {
+        let keys=std.bytes.load_u64_le(src,i/4)
+        if keys==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if keys!=keys.rotate_right(8) {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        } else if keys==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if keys==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if keys==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+
+pub fn cap512(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Equal controls across 512 bytes allow one dispatch for 2,048 values.
+    // An irregular page avoids one unpredictable branch every 32 values.
+    while i+2048<=out.len() {
+        let word=std.bytes.load_u64_le(src,i/4)
+        let diff=0u64
+        let keys=src[i/4..i/4+512]
+        for j in 1u64..64 { diff|=std.bytes.load_u64_le(keys,j*8)^word }
+        let stop=i+2048
+        if diff==0 && word==0xffffffffffffffff {
+            if true {
+                // Coalesce only complete four-byte pages. Any zero bit in the
+                // AND identifies a narrower field. Revisit that page normally.
+                let end=stop
+                while end-i<131072 && end+2048<=out.len() {
+                    let other=src[end/4..end/4+512]
+                    let mask=0xffffffffffffffffu64
+                    for j in 0u64..64 { mask&=std.bytes.load_u64_le(other,8*j) }
+                    if mask!=0xffffffffffffffff { break }
+                    end+=2048
+                }
+                let next=p+(end-i)*4
+                copy_run(src[p..next],mut out[i..end])
+                p=next
+                i=end
+            } else {
+                while i<stop {
+                    wide(src[p..p+128],mut out[i..i+32])
+                    p+=128
+                    i+=32
+                }
+            }
+            continue
+        }
+        if diff==0 && word==0 {
+            while i<stop {
+                single(src[p..p+32],mut out[i..i+32])
+                p+=32
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0x5555555555555555 {
+            while i<stop {
+                halves(src[p..p+64],mut out[i..i+32])
+                p+=64
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0xaaaaaaaaaaaaaaaa {
+            while i<stop {
+                triples(src[p..p+96],mut out[i..i+32])
+                p+=96
+                i+=32
+            }
+            continue
+        }
+        // Leave room for the final 144-byte SIMD window, even at width four.
+        if p+8208<=src.len() {
+            while i<stop {
+                let k=std.bytes.load_u64_le(src,i/4)
+                p+=mixed32(t,k,src[p..p+144],mut out[i..i+32])
+                i+=32
+            }
+            continue
+        }
+        break
+    }
+    // A leading run of one-byte values can bypass the full dispatch.
+    while i+32<=out.len() && std.bytes.load_u64_le(src,i/4)==0 {
+        single(src[p..p+32],mut out[i..i+32])
+        p+=32
+        i+=32
+    }
+    // Short streams and partial pages. Check the copy case first. Rotation
+    // rejects all non-repeating control words with one comparison.
+    while i+32<=out.len() {
+        let keys=std.bytes.load_u64_le(src,i/4)
+        if keys==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if keys!=keys.rotate_right(8) {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        } else if keys==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if keys==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if keys==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+
+pub fn cap1024(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Equal controls across 512 bytes allow one dispatch for 2,048 values.
+    // An irregular page avoids one unpredictable branch every 32 values.
+    while i+2048<=out.len() {
+        let word=std.bytes.load_u64_le(src,i/4)
+        let diff=0u64
+        let keys=src[i/4..i/4+512]
+        for j in 1u64..64 { diff|=std.bytes.load_u64_le(keys,j*8)^word }
+        let stop=i+2048
+        if diff==0 && word==0xffffffffffffffff {
+            if true {
+                // Coalesce only complete four-byte pages. Any zero bit in the
+                // AND identifies a narrower field. Revisit that page normally.
+                let end=stop
+                while end-i<262144 && end+2048<=out.len() {
+                    let other=src[end/4..end/4+512]
+                    let mask=0xffffffffffffffffu64
+                    for j in 0u64..64 { mask&=std.bytes.load_u64_le(other,8*j) }
+                    if mask!=0xffffffffffffffff { break }
+                    end+=2048
+                }
+                let next=p+(end-i)*4
+                copy_run(src[p..next],mut out[i..end])
+                p=next
+                i=end
+            } else {
+                while i<stop {
+                    wide(src[p..p+128],mut out[i..i+32])
+                    p+=128
+                    i+=32
+                }
+            }
+            continue
+        }
+        if diff==0 && word==0 {
+            while i<stop {
+                single(src[p..p+32],mut out[i..i+32])
+                p+=32
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0x5555555555555555 {
+            while i<stop {
+                halves(src[p..p+64],mut out[i..i+32])
+                p+=64
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0xaaaaaaaaaaaaaaaa {
+            while i<stop {
+                triples(src[p..p+96],mut out[i..i+32])
+                p+=96
+                i+=32
+            }
+            continue
+        }
+        // Leave room for the final 144-byte SIMD window, even at width four.
+        if p+8208<=src.len() {
+            while i<stop {
+                let k=std.bytes.load_u64_le(src,i/4)
+                p+=mixed32(t,k,src[p..p+144],mut out[i..i+32])
+                i+=32
+            }
+            continue
+        }
+        break
+    }
+    // A leading run of one-byte values can bypass the full dispatch.
+    while i+32<=out.len() && std.bytes.load_u64_le(src,i/4)==0 {
+        single(src[p..p+32],mut out[i..i+32])
+        p+=32
+        i+=32
+    }
+    // Short streams and partial pages. Check the copy case first. Rotation
+    // rejects all non-repeating control words with one comparison.
+    while i+32<=out.len() {
+        let keys=std.bytes.load_u64_le(src,i/4)
+        if keys==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if keys!=keys.rotate_right(8) {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        } else if keys==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if keys==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if keys==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+
+pub fn cap2048(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Equal controls across 512 bytes allow one dispatch for 2,048 values.
+    // An irregular page avoids one unpredictable branch every 32 values.
+    while i+2048<=out.len() {
+        let word=std.bytes.load_u64_le(src,i/4)
+        let diff=0u64
+        let keys=src[i/4..i/4+512]
+        for j in 1u64..64 { diff|=std.bytes.load_u64_le(keys,j*8)^word }
+        let stop=i+2048
+        if diff==0 && word==0xffffffffffffffff {
+            if true {
+                // Coalesce only complete four-byte pages. Any zero bit in the
+                // AND identifies a narrower field. Revisit that page normally.
+                let end=stop
+                while end-i<524288 && end+2048<=out.len() {
+                    let other=src[end/4..end/4+512]
+                    let mask=0xffffffffffffffffu64
+                    for j in 0u64..64 { mask&=std.bytes.load_u64_le(other,8*j) }
+                    if mask!=0xffffffffffffffff { break }
+                    end+=2048
+                }
+                let next=p+(end-i)*4
+                copy_run(src[p..next],mut out[i..end])
+                p=next
+                i=end
+            } else {
+                while i<stop {
+                    wide(src[p..p+128],mut out[i..i+32])
+                    p+=128
+                    i+=32
+                }
+            }
+            continue
+        }
+        if diff==0 && word==0 {
+            while i<stop {
+                single(src[p..p+32],mut out[i..i+32])
+                p+=32
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0x5555555555555555 {
+            while i<stop {
+                halves(src[p..p+64],mut out[i..i+32])
+                p+=64
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0xaaaaaaaaaaaaaaaa {
+            while i<stop {
+                triples(src[p..p+96],mut out[i..i+32])
+                p+=96
+                i+=32
+            }
+            continue
+        }
+        // Leave room for the final 144-byte SIMD window, even at width four.
+        if p+8208<=src.len() {
+            while i<stop {
+                let k=std.bytes.load_u64_le(src,i/4)
+                p+=mixed32(t,k,src[p..p+144],mut out[i..i+32])
+                i+=32
+            }
+            continue
+        }
+        break
+    }
+    // A leading run of one-byte values can bypass the full dispatch.
+    while i+32<=out.len() && std.bytes.load_u64_le(src,i/4)==0 {
+        single(src[p..p+32],mut out[i..i+32])
+        p+=32
+        i+=32
+    }
+    // Short streams and partial pages. Check the copy case first. Rotation
+    // rejects all non-repeating control words with one comparison.
+    while i+32<=out.len() {
+        let keys=std.bytes.load_u64_le(src,i/4)
+        if keys==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if keys!=keys.rotate_right(8) {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        } else if keys==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if keys==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if keys==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+
+pub fn cap4096(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Equal controls across 512 bytes allow one dispatch for 2,048 values.
+    // An irregular page avoids one unpredictable branch every 32 values.
+    while i+2048<=out.len() {
+        let word=std.bytes.load_u64_le(src,i/4)
+        let diff=0u64
+        let keys=src[i/4..i/4+512]
+        for j in 1u64..64 { diff|=std.bytes.load_u64_le(keys,j*8)^word }
+        let stop=i+2048
+        if diff==0 && word==0xffffffffffffffff {
+            if true {
+                // Coalesce only complete four-byte pages. Any zero bit in the
+                // AND identifies a narrower field. Revisit that page normally.
+                let end=stop
+                while end-i<1048576 && end+2048<=out.len() {
+                    let other=src[end/4..end/4+512]
+                    let mask=0xffffffffffffffffu64
+                    for j in 0u64..64 { mask&=std.bytes.load_u64_le(other,8*j) }
+                    if mask!=0xffffffffffffffff { break }
+                    end+=2048
+                }
+                let next=p+(end-i)*4
+                copy_run(src[p..next],mut out[i..end])
+                p=next
+                i=end
+            } else {
+                while i<stop {
+                    wide(src[p..p+128],mut out[i..i+32])
+                    p+=128
+                    i+=32
+                }
+            }
+            continue
+        }
+        if diff==0 && word==0 {
+            while i<stop {
+                single(src[p..p+32],mut out[i..i+32])
+                p+=32
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0x5555555555555555 {
+            while i<stop {
+                halves(src[p..p+64],mut out[i..i+32])
+                p+=64
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0xaaaaaaaaaaaaaaaa {
+            while i<stop {
+                triples(src[p..p+96],mut out[i..i+32])
+                p+=96
+                i+=32
+            }
+            continue
+        }
+        // Leave room for the final 144-byte SIMD window, even at width four.
+        if p+8208<=src.len() {
+            while i<stop {
+                let k=std.bytes.load_u64_le(src,i/4)
+                p+=mixed32(t,k,src[p..p+144],mut out[i..i+32])
+                i+=32
+            }
+            continue
+        }
+        break
+    }
+    // A leading run of one-byte values can bypass the full dispatch.
+    while i+32<=out.len() && std.bytes.load_u64_le(src,i/4)==0 {
+        single(src[p..p+32],mut out[i..i+32])
+        p+=32
+        i+=32
+    }
+    // Short streams and partial pages. Check the copy case first. Rotation
+    // rejects all non-repeating control words with one comparison.
+    while i+32<=out.len() {
+        let keys=std.bytes.load_u64_le(src,i/4)
+        if keys==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if keys!=keys.rotate_right(8) {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        } else if keys==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if keys==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if keys==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+
+
+pub fn cap8192(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Equal controls across 512 bytes allow one dispatch for 2,048 values.
+    // An irregular page avoids one unpredictable branch every 32 values.
+    while i+2048<=out.len() {
+        let word=std.bytes.load_u64_le(src,i/4)
+        let diff=0u64
+        let keys=src[i/4..i/4+512]
+        for j in 1u64..64 { diff|=std.bytes.load_u64_le(keys,j*8)^word }
+        let stop=i+2048
+        if diff==0 && word==0xffffffffffffffff {
+            if true {
+                // Coalesce only complete four-byte pages. Any zero bit in the
+                // AND identifies a narrower field. Revisit that page normally.
+                let end=stop
+                while end-i<2097152 && end+2048<=out.len() {
+                    let other=src[end/4..end/4+512]
+                    let mask=0xffffffffffffffffu64
+                    for j in 0u64..64 { mask&=std.bytes.load_u64_le(other,8*j) }
+                    if mask!=0xffffffffffffffff { break }
+                    end+=2048
+                }
+                let next=p+(end-i)*4
+                copy_run(src[p..next],mut out[i..end])
+                p=next
+                i=end
+            } else {
+                while i<stop {
+                    wide(src[p..p+128],mut out[i..i+32])
+                    p+=128
+                    i+=32
+                }
+            }
+            continue
+        }
+        if diff==0 && word==0 {
+            while i<stop {
+                single(src[p..p+32],mut out[i..i+32])
+                p+=32
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0x5555555555555555 {
+            while i<stop {
+                halves(src[p..p+64],mut out[i..i+32])
+                p+=64
+                i+=32
+            }
+            continue
+        }
+        if diff==0 && word==0xaaaaaaaaaaaaaaaa {
+            while i<stop {
+                triples(src[p..p+96],mut out[i..i+32])
+                p+=96
+                i+=32
+            }
+            continue
+        }
+        // Leave room for the final 144-byte SIMD window, even at width four.
+        if p+8208<=src.len() {
+            while i<stop {
+                let k=std.bytes.load_u64_le(src,i/4)
+                p+=mixed32(t,k,src[p..p+144],mut out[i..i+32])
+                i+=32
+            }
+            continue
+        }
+        break
+    }
+    // A leading run of one-byte values can bypass the full dispatch.
+    while i+32<=out.len() && std.bytes.load_u64_le(src,i/4)==0 {
+        single(src[p..p+32],mut out[i..i+32])
+        p+=32
+        i+=32
+    }
+    // Short streams and partial pages. Check the copy case first. Rotation
+    // rejects all non-repeating control words with one comparison.
+    while i+32<=out.len() {
+        let keys=std.bytes.load_u64_le(src,i/4)
+        if keys==0xffffffffffffffff {
+            wide(src[p..p+128],mut out[i..i+32])
+            p+=128
+        } else if keys!=keys.rotate_right(8) {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        } else if keys==0 {
+            single(src[p..p+32],mut out[i..i+32])
+            p+=32
+        } else if keys==0x5555555555555555 {
+            halves(src[p..p+64],mut out[i..i+32])
+            p+=64
+        } else if keys==0xaaaaaaaaaaaaaaaa {
+            triples(src[p..p+96],mut out[i..i+32])
+            p+=96
+        } else {
+            if p+144>src.len() { break }
+            p+=mixed32(t,keys,src[p..p+144],mut out[i..i+32])
+        }
+        i+=32
+    }
+    tail(t,src,mut out,i,p,false,std.simd.u32x4.splat(0))
+}
+

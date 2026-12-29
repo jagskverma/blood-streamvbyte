@@ -1,0 +1,70 @@
+namespace report
+
+priv fn matrix() needs { std.sys.Host } fails { std.sys.IoError } {
+    let rows=std.text.split(std.sys.Fs.read_text("align/grid.csv") ?? "","\n")
+    let frozen=std.text.split(std.sys.Fs.read_text("comparison/frozen.csv") ?? "","\n")
+    let names=["branchy","prior","blood","default","bcopy","raw8"]
+    let csv=std.text.Builder.new()
+    csv.push_line("dataset,n,payload_mod128,dest_mod128,method,ns_int,ratio_q1,vs_branchy,ratio_q3")
+    let table=std.text.Builder.new()
+    table.push_str("# Four-byte payload alignment\n\nEach cell gives Blood throughput divided by branchy C throughput on identical buffers. Rows and columns are byte addresses modulo 128.\n")
+    let at=1u64
+    let offsets=[0u64,4,16,64,1]
+    for ix in [8u64,9,10,11,12,13,23,28,29,39] {
+        let f=std.text.split(frozen[ix+1],",")
+        let n=num(f[1])
+        let ways=if ix<12 { 6u64 } else { 4u64 }
+        let scores=Vec.filled(20,0u64)
+        let work=(((1000000+n-1)/n)*n).to_f64()
+        let wins=0u64
+        let strong=0u64
+        for slot in 0u64..20 {
+            let layout=(slot*7+ix)%20
+            let input=offsets[layout/4]
+            let output=offsets[layout%4]
+            let times=Vec.filled(ways*24,0u64)
+            let sink=0u64
+            for j in 0..ways*24 {
+                let r=std.text.split(rows[at],",")
+                at+=1
+                let round=j/ways
+                let pos=j%ways
+                let order=if round%2==0 { pos } else { ways-1-pos }
+                let m=(order+round/2+1+ix/4+slot)%ways
+                assert r[0]==f[0] && r[1]==f[1] && r[2]==f[3] && r[3]==names[m]
+                assert num(r[4])==round && num(r[5])==pos && num(r[6])==(1000000+n-1)/n
+                assert num(r[7])>0 && num(r[10])==input && num(r[11])==output
+                if j==0 { sink=num(r[8]) }
+                assert num(r[8])==sink
+                times[m*24+round]=num(r[7])
+            }
+            for m in 0..ways {
+                let rel:Vec<u64>=[]
+                for r in 0u64..24 { rel.push(1000000*times[r]/times[m*24+r]) }
+                rel.sort()
+                let v=times.slice(m*24,m*24+24)
+                v.sort()
+                let ratio=median(rel)/1e6
+                if m==2 {
+                    scores[layout]=median(rel).to_u64()
+                    if ratio>1.0 { wins+=1 }
+                    if ratio>=1.1 { strong+=1 }
+                }
+                csv.push_line("${f[0]},$n,$input,$output,${names[m]},${median(v)/work},${median(rel[0..12])/1e6},$ratio,${median(rel[12..24])/1e6}")
+            }
+        }
+        if ways==6 {
+            table.push_str("\n## $n integers\n\n|Payload / destination|0|4|16|64|\n|---|---:|---:|---:|---:|\n")
+            for j in 0u64..5 {
+                table.push_str("|${offsets[j]}|")
+                for col in 0u64..4 { table.push_str("${fmt(scores[j*4+col].to_f64()/1e6)}×|") }
+                table.push_str("\n")
+            }
+        }
+        scores.sort()
+        std.sys.Stdio.eprintln("${f[0]} $n wins $wins strong $strong median ${fmt(median(scores)/1e6)} range ${fmt(scores[0].to_f64()/1e6)} to ${fmt(scores[19].to_f64()/1e6)}")
+    }
+    assert at+1==rows.len()
+    std.sys.Fs.write_atomic("align/grid-summary.csv",csv.view_of())?
+    std.sys.Fs.write_atomic("align/grid.md",table.view_of())?
+}

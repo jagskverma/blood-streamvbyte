@@ -1,0 +1,28 @@
+--- build/compact.txt
++++ build/minmax.txt
+@@ -102,6 +102,25 @@
+ @inline(always)
+ priv fn pack32(t:Tables,x:[u32],mut dst:[u8],keypos:u64,pos:u64,delta:bool,mut previous:simd<u32,4>) -> u64 {
+     assert keypos+8<=dst.len()
++    if !delta {
++        let lo=std.simd.u32x4.load_slice(x,0)
++        let hi=lo
++        for j in 1u64..8 {
++            let v=std.simd.u32x4.load_slice(x,4*j)
++            lo=lo.min(v)
++            hi=hi.max(v)
++        }
++        let k=control(lo)&255
++        if k==(control(hi)&255) {
++            std.bytes.store_u64_le_slice(mut dst,keypos,k*0x0101010101010101)
++            let stride=t.size[k].to_u64()
++            let mask=std.simd.u8x16.load(t.pack,(k&63)*16)
++            for j in 0u64..8 {
++                bytes(std.simd.u32x4.load_slice(x,4*j)).swizzle(mask).store(mut dst[pos..pos+144],(j*stride)&127)
++            }
++            return stride*8
++        }
++    }
+     let written=0u64
+     for j in 0u64..8 {
+         let v=std.simd.u32x4.load_slice(x,4*j)

@@ -1,0 +1,94 @@
+== log-uniform widths (mixed 1-4 byte) ==
+  encode     87485 ns/op   22.86 GB/s    5715291606 uints/s  iters=10000
+  decode     50644 ns/op   39.49 GB/s    9872857343 uints/s  iters=10000
+  unpadded    54334 ns/op   36.81 GB/s    9202358012 uints/s  iters=10000
+  branchy    49577 ns/op   40.34 GB/s   10085321823 uints/s  iters=10000
+  cbytes     27471 ns/op   72.80 GB/s   18200720457 uints/s  iters=100000
+  cb0124     40739 ns/op   49.09 GB/s   12273200460 uints/s  iters=100000
+  Compressed 2000000 bytes down to 1281539 bytes (ratio = 0.641, 20.50 bits/int).
+
+== full-range uint32_t (mostly 4-byte) ==
+  encode     89706 ns/op   22.30 GB/s    5573788036 uints/s  iters=10000
+  decode     57009 ns/op   35.08 GB/s    8770575771 uints/s  iters=10000
+  unpadded    55108 ns/op   36.29 GB/s    9073175158 uints/s  iters=10000
+  branchy    45657 ns/op   43.80 GB/s   10951151295 uints/s  iters=10000
+  cbytes     26441 ns/op   75.64 GB/s   18909925971 uints/s  iters=100000
+  cb0124     41753 ns/op   47.90 GB/s   11975101369 uints/s  iters=10000
+  Compressed 2000000 bytes down to 2122977 bytes (ratio = 1.061, 33.97 bits/int).
+
+== four-byte values [2^24,2^32) (4-byte) ==
+  encode    204821 ns/op    9.76 GB/s    2441160704 uints/s  iters=10000
+  decode     59847 ns/op   33.42 GB/s    8354623699 uints/s  iters=10000
+  unpadded    58854 ns/op   33.98 GB/s    8495628150 uints/s  iters=10000
+  branchy    28229 ns/op   70.85 GB/s   17712557778 uints/s  iters=100000
+  cbytes     26897 ns/op   74.36 GB/s   18589565082 uints/s  iters=100000
+  cb0124     41280 ns/op   48.45 GB/s   12112520470 uints/s  iters=10000
+  Compressed 2000000 bytes down to 2125000 bytes (ratio = 1.062, 34.00 bits/int).
+
+== small values [0,256) (1-byte) ==
+  encode     85390 ns/op   23.42 GB/s    5855486591 uints/s  iters=10000
+  decode     53198 ns/op   37.60 GB/s    9398849581 uints/s  iters=10000
+  unpadded    56310 ns/op   35.52 GB/s    8879496355 uints/s  iters=10000
+  branchy    27090 ns/op   73.83 GB/s   18457083773 uints/s  iters=100000
+  cbytes     30357 ns/op   65.88 GB/s   16470720001 uints/s  iters=10000
+  cb0124     48355 ns/op   41.36 GB/s   10340235096 uints/s  iters=10000
+  Compressed 2000000 bytes down to 625000 bytes (ratio = 0.312, 10.00 bits/int).
+
+== compressedbytes log-uniform (n=4) ==
+  cbytes        22 ns/op    0.74 GB/s     185090926 uints/s  iters=1000000
+  cb0124        21 ns/op    0.78 GB/s     194903279 uints/s  iters=1000000
+
+== compressedbytes log-uniform (n=16) ==
+  cbytes        21 ns/op    3.12 GB/s     779955153 uints/s  iters=1000000
+  cb0124        20 ns/op    3.23 GB/s     807713666 uints/s  iters=1000000
+
+== compressedbytes log-uniform (n=64) ==
+  cbytes        19 ns/op   13.27 GB/s    3317953238 uints/s  iters=1000000
+  cb0124        19 ns/op   13.79 GB/s    3447904321 uints/s  iters=1000000
+
+== compressedbytes log-uniform (n=1024) ==
+  cbytes        65 ns/op   62.90 GB/s   15724091335 uints/s  iters=1000000
+  cb0124        88 ns/op   46.59 GB/s   11646951774 uints/s  iters=1000000
+
+== compressedbytes log-uniform (n=50000) ==
+  cbytes      2943 ns/op   67.96 GB/s   16990240126 uints/s  iters=1000000
+  cb0124      5281 ns/op   37.87 GB/s    9467814166 uints/s  iters=100000
+
+== delta: log-uniform widths (mixed 1-4 byte) ==
+  encode    136130 ns/op   14.69 GB/s    3672967765 uints/s  iters=10000
+  decode    148089 ns/op   13.51 GB/s    3376341167 uints/s  iters=10000
+  branchy   371368 ns/op    5.39 GB/s    1346372683 uints/s  iters=10000
+  Compressed 2000000 bytes down to 1281539 bytes (ratio = 0.641, 20.50 bits/int).
+
+== delta: full-range uint32_t (mostly 4-byte) ==
+  encode    353555 ns/op    5.66 GB/s    1414207125 uints/s  iters=1000
+  decode    361473 ns/op    5.53 GB/s    1383229176 uints/s  iters=1000
+  branchy   234672 ns/op    8.52 GB/s    2130632487 uints/s  iters=10000
+  Compressed 2000000 bytes down to 2122977 bytes (ratio = 1.061, 33.97 bits/int).
+
+== delta: small values [0,256) (1-byte) ==
+  encode    181283 ns/op   11.03 GB/s    2758117000 uints/s  iters=10000
+  decode    120896 ns/op   16.54 GB/s    4135769026 uints/s  iters=10000
+  branchy   141941 ns/op   14.09 GB/s    3522597817 uints/s  iters=10000
+  Compressed 2000000 bytes down to 625000 bytes (ratio = 0.312, 10.00 bits/int).
+
+== zigzag full-range int32_t (n=4096) ==
+  enc          386 ns/op   42.45 GB/s   10613323660 uints/s  iters=1000000
+  dec          471 ns/op   34.78 GB/s    8695633713 uints/s  iters=1000000
+  d-enc        507 ns/op   32.29 GB/s    8071603955 uints/s  iters=1000000
+  d-dec       1309 ns/op   12.52 GB/s    3129173122 uints/s  iters=1000000
+
+== zigzag full-range int32_t (n=500000) ==
+  enc        41116 ns/op   48.64 GB/s   12160822500 uints/s  iters=100000
+  dec        49664 ns/op   40.27 GB/s   10067634368 uints/s  iters=10000
+  d-enc      61984 ns/op   32.27 GB/s    8066662902 uints/s  iters=10000
+  d-dec     171934 ns/op   11.63 GB/s    2908092640 uints/s  iters=10000
+
+== validate log-uniform (n=4096) ==
+  validate       37 ns/op  445.92 GB/s  111480050079 uints/s  iters=1000000
+  val0124       29 ns/op  561.44 GB/s  140360496196 uints/s  iters=1000000
+
+== validate log-uniform (n=500000) ==
+  validate     4171 ns/op  479.48 GB/s  119869294521 uints/s  iters=100000
+  val0124     4631 ns/op  431.87 GB/s  107968740890 uints/s  iters=100000
+

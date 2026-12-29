@@ -1,0 +1,61 @@
+blood 0.0.25 (store vintage #e480e909)
+Apple clang version 21.0.0 (clang-2100.1.1.101)
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+Blood target from release IR manifest
+cflags: -O3 -mcpu=apple-m4 -Xclang -target-feature -Xclang +v8.7a -Xclang -target-feature -Xclang +aes -Xclang -target-feature -Xclang +bf16 -Xclang -target-feature -Xclang +complxnum -Xclang -target-feature -Xclang +crc -Xclang -target-feature -Xclang +dotprod -Xclang -target-feature -Xclang +fp-armv8 -Xclang -target-feature -Xclang +fp16fml -Xclang -target-feature -Xclang +fpac -Xclang -target-feature -Xclang +fullfp16 -Xclang -target-feature -Xclang +i8mm -Xclang -target-feature -Xclang +jsconv -Xclang -target-feature -Xclang +lse -Xclang -target-feature -Xclang +neon -Xclang -target-feature -Xclang +pauth -Xclang -target-feature -Xclang +perfmon -Xclang -target-feature -Xclang +ras -Xclang -target-feature -Xclang +rcpc -Xclang -target-feature -Xclang +rdm -Xclang -target-feature -Xclang +sha2 -Xclang -target-feature -Xclang +sha3 -Xclang -target-feature -Xclang +sme -Xclang -target-feature -Xclang +sme-f64f64 -Xclang -target-feature -Xclang +sme-i16i64 -Xclang -target-feature -Xclang +sme2 -Xclang -target-feature -Xclang +wfxt -ffp-contract=off -Wno-override-module -ffunction-sections -fdata-sections -Werror=frame-larger-than --target=arm64-apple-macosx15.0
+Clang -mcpu=native target
+"-target-cpu" "apple-m4"
+Upstream revisions
+6ac9df7ec17d5f9a4ab0ef1c14d7c59d6a118195
+1d5478633f2ced0979bdd4d8aeb5718426e39138
+Fresh build using only package, codec, tests and CLI
+ok: built cli.main -> svb
+count=4 previous=4294967295 bytes=9 hex=d001000001ffffffff
+decoded 0 0 256 255
+count=0 previous=0 bytes=0 hex=
+decoded
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
+emit-ir: 35 shards -> ../native.ll
+Binaries identical
+build/svb:
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+No comparison symbols in product
+Product ARM SIMD instructions (excerpt)
+000000010000137c	cmhi.4s	v16, v0, v6
+0000000100001384	cmhi.4s	v17, v6, v2
+000000010000138c	cmhi.4s	v18, v6, v5
+0000000100001394	addv.4s	s16, v16
+00000001000013b8	tbl.16b	v6, { v6 }, v16
+000000010000149c	cmhi.4s	v7, v0, v6
+00000001000014a4	cmhi.4s	v16, v6, v2
+00000001000014ac	cmhi.4s	v17, v6, v5
+00000001000014b4	addv.4s	s7, v7
+00000001000014d8	tbl.16b	v6, { v6 }, v7
+000000010000156c	cmhi.4s	v16, v0, v6
+0000000100001574	cmhi.4s	v17, v6, v2
+Comparison symbols
+00000001000581b0 T _perf_fill
+0000000100057f90 T _scalar_decode
+000000010005810c T _scalar_delta_decode
+000000010005803c T _scalar_delta_encode
+0000000100057ec8 T _scalar_encode
+0000000100057090 T _streamvbyte_decode
+0000000100057b8c T _streamvbyte_delta_decode
+0000000100057704 T _streamvbyte_delta_encode
+0000000100056e88 T _streamvbyte_encode
+SHA-256 of measured executables and implementation
+0324d06b04f1ccc17c0afab3793eb4eb3d1b2932bd9e520c34154d0e1ad2c7af  build/svb
+7610aa84832d88c02f9e88ab0dc7f626a02a6cfabe4aa36bd3057cd5e886c60f  build/perf
+6350b54d8f6878611df9373d49da9831cde168c6229faf03ed5735adbb03589f  build/compare
+a6ad8dc7f2019391b54483c972f25ff6b667248a406764f313d4d1d3df7a3551  build/paired-run
+734ab3b0ce5ca2f0ad414e3c9f7572a72f01cf7a429d05e9226bb61e6fb1ab2a  svb.blood
+ccae7bb6f6b3520def53a1830a2a09d846e863ca56f70ec240102a14d1d798ba  cli.blood
+bd8eb6616a6569fdd3a84d0ef0521a7011d3caee2cfbbde6014a443736e21976  verify.blood
+a401bba2c0a843f62f611e48d0f5bc7eae9ed5f63a0ee0c3d3cb4e2f186f5892  comparison/lab.blood
+097613a96d17fb7ccf65f9555714a99823a3a57b686aa65ad15fca788c219738  comparison/package.blood
+2baa345c78f4759f7262ad16e3ca3cc8e219434c8f0d7488f03a9df95dd64496  comparison/run.blood
+3568e1d1ac2bf53a51d35e68c1788c586ab7e3925a70099f50ca1e3eed590f9b  comparison/fills.c
+70a5a2d27273b1ee6fb9237ff56eed7d2b63eae7915605e51b735584c418f45b  comparison/scalar.h
+e00d657d5d7f998ef60d28e32c33f82452f897640302517027371f9fac5030fb  comparison/paired/entry.blood

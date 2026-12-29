@@ -1,0 +1,15 @@
+// Include the original detection header once, then select its portable fallback.
+#include "streamvbyte_isadetection.h"
+#undef STREAMVBYTE_IS_ARM64
+#undef STREAMVBYTE_X64
+#define streamvbyte_encode scalar_encode
+#define streamvbyte_decode scalar_decode
+#define streamvbyte_delta_encode scalar_delta_encode
+#define streamvbyte_delta_decode scalar_delta_decode
+#define streamvbyte_delta_decode_branchy scalar_delta_decode_branchy
+#define streamvbyte_decode_branchy scalar_decode_branchy
+#define streamvbyte_decode_unpadded_branchy scalar_decode_unpadded_branchy
+#define streamvbyte_decode_unpadded scalar_decode_unpadded
+#define streamvbyte_compressedbytes scalar_compressedbytes
+#define streamvbyte_compressedbytes_0124 scalar_compressedbytes_0124
+#define streamvbyte_validate_stream scalar_validate_stream

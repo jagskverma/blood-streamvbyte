@@ -1,0 +1,34 @@
+namespace lab
+
+priv fn load() -> f64 needs { std.sys.Host } fails { std.sys.IoError } {
+    let cmd=std.sys.command("/bin/ps")
+    cmd.args=["-A","-o","pid=,pcpu=,ucomm="]
+    let pid=std.sys.Process.pid().to_u64()
+    let proc=std.sys.Process.run_status(cmd)?
+    assert proc.status is .Code { code:0 }
+    let total=0.0f64
+    let busy=false
+    for row in std.text.split(proc.stdout,"\n") {
+        let f=std.text.split_whitespace(row)
+        if f.len()<3 || (std.num.parse_u64(f[0]) ?? 0u64)==pid { continue }
+        let cpu=std.num.parse_f64(f[1]) ?? 1000.0
+        total+=cpu
+        let app=f[2]
+        if (cpu>35.0 && app!="mediaanalysisd") ||
+           (cpu>10.0 && (std.text.contains(app,"bench") || app=="lab" || app=="perf" || app=="compare" || app=="fair" || app=="cohort.bin")) { busy=true }
+    }
+    assert total>0.0
+    if busy { 10000.0+total } else { total }
+}
+
+priv fn wait_host(limit:f64) -> f64 needs { std.sys.Host } fails { std.sys.IoError } {
+    let waits=0u64
+    while true {
+        let x=load()?
+        if x<limit { return x }
+        if waits%15==0 { std.sys.Stdio.eprintln("Waiting $x") }
+        waits+=1
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
+    0.0
+}

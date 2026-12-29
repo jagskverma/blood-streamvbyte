@@ -1,0 +1,110 @@
+pub fn direct(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%1==0 && src.len()==n+p {
+        let data=src[p..p+n]
+        for j in 0..n { out[j]=data[j].to_u32() }
+        return p+n
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn eight(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%8==0 && src.len()==n+p {
+        let data=src[p..p+n]
+        for r in 0..n/8 {
+            let j=r*8
+            for k in 0u64..8 { out[j+k]=data[j+k].to_u32() }
+        }
+        return p+n
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn sixteen(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%16==0 && src.len()==n+p {
+        let data=src[p..p+n]
+        for r in 0..n/16 {
+            let j=r*16
+            for k in 0u64..16 { out[j+k]=data[j+k].to_u32() }
+        }
+        return p+n
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn scalar(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%32==0 && src.len()==n+p {
+        let data=src[p..p+n]
+        for r in 0..n/32 {
+            let j=r*32
+            for k in 0u64..32 { out[j+k]=data[j+k].to_u32() }
+        }
+        return p+n
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn auto64(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%64==0 && src.len()==n+p {
+        let data=src[p..p+n]
+        for r in 0..n/64 {
+            let j=r*64
+            for k in 0u64..64 { out[j+k]=data[j+k].to_u32() }
+        }
+        return p+n
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn lane(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%16==0 && src.len()==n+p {
+        let data=src[p..p+n]
+        for r in 0..n/16 {
+            let j=r*16
+            let v=std.simd.u8x16.load(data,j)
+            std.simd.u32x8.from_array([v.lane(0).to_u32(),v.lane(1).to_u32(),v.lane(2).to_u32(),v.lane(3).to_u32(),v.lane(4).to_u32(),v.lane(5).to_u32(),v.lane(6).to_u32(),v.lane(7).to_u32()]).store_slice(mut out,j+0)
+            std.simd.u32x8.from_array([v.lane(8).to_u32(),v.lane(9).to_u32(),v.lane(10).to_u32(),v.lane(11).to_u32(),v.lane(12).to_u32(),v.lane(13).to_u32(),v.lane(14).to_u32(),v.lane(15).to_u32()]).store_slice(mut out,j+8)
+        }
+        return p+n
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn tbl(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%32==0 && src.len()==n+p {
+        let data=src[p..p+n]
+        for r in 0..n/32 {
+            let j=r*32
+            single(data[j..j+32],mut out[j..j+32])
+        }
+        return p+n
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn tbl64(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%64==0 && src.len()==n+p {
+        let data=src[p..p+n]
+        for r in 0..n/64 {
+            let j=r*64
+            for k in 0u64..2 { single(data[j+k*32..j+k*32+32],mut out[j+k*32..j+k*32+32]) }
+        }
+        return p+n
+    }
+    unpack_plain(t,src,mut out)
+}

@@ -1,0 +1,64 @@
+test "$(git -C comparison/upstream rev-parse HEAD)" = 6ac9df7ec17d5f9a4ab0ef1c14d7c59d6a118195
+test "$(git -C comparison/sea_counters rev-parse HEAD)" = 1d5478633f2ced0979bdd4d8aeb5718426e39138
+git -C comparison/upstream diff --exit-code HEAD
+git -C comparison/sea_counters diff --exit-code HEAD
+mkdir -p build/paired
+cp svb.blood comparison/package.blood comparison/paired/entry.blood build/runner/libcompare.a build/paired/
+sed '1s/namespace svb/namespace prior/' baseline/svb.blood.txt > build/paired/prior.blood
+sed '/^pub fn main/,$d' comparison/lab.blood > build/paired/lab.blood
+sed '/^priv fn peak/,$d' comparison/run.blood > build/paired/quiet.blood
+cd build/paired && blood --db ../paireddb build lab.main --release --opt 3 -o ../paired-run
+ok: built lab.main -> ../paired-run
+./build/paired-run
+Busy host (516.7 percent), waiting
+Busy host (691.7 percent), waiting
+Busy host (244.5 percent), waiting
+Paired log 1024
+Paired log 32768
+Busy host (321.30000000000007 percent), waiting
+Paired log 500000
+Paired log 4194304
+Busy host (604.1 percent), waiting
+Paired full 1024
+Paired full 32768
+Paired full 500000
+Paired full 4194304
+Busy host (330.1000000000001 percent), waiting
+Paired four 1024
+Paired four 32768
+Paired four 500000
+Paired four 4194304
+Busy host (215.0 percent), waiting
+Paired small 1024
+Paired small 32768
+Paired small 500000
+Paired small 4194304
+Busy host (147.9 percent), waiting
+Busy host (549.0000000000001 percent), waiting
+Busy host (685.1 percent), waiting
+Paired dense 1024
+Paired dense 32768
+Paired dense 500000
+Busy host (333.0 percent), waiting
+Paired dense 4194304
+Busy host (569.1999999999999 percent), waiting
+Paired sparse 1024
+Paired sparse 32768
+Paired sparse 500000
+Paired sparse 4194304
+Paired mixed 1024
+Paired mixed 32768
+Paired mixed 500000
+Paired mixed 4194304
+Busy host (354.5 percent), waiting
+Busy host (414.79999999999995 percent), waiting
+Busy host (698.4 percent), waiting
+Busy host (551.5000000000001 percent), waiting
+Busy host (676.6999999999999 percent), waiting
+Busy host (537.0000000000001 percent), waiting
+Busy host (627.4000000000001 percent), waiting
+Busy host (670.9000000000001 percent), waiting
+Busy host (653.1000000000001 percent), waiting
+Busy host (902.2 percent), waiting
+Busy host (649.9 percent), waiting
+make: *** [paired] Terminated: 15

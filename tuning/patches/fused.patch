@@ -1,0 +1,36 @@
+--- build/batch.txt
++++ build/fused.txt
+@@ -34,7 +34,7 @@
+ @inline(always)
+ priv fn control(v:simd<u32,4>) -> u64 {
+     // Each exceeded threshold adds one in that lane's two-bit field.
+-    let weight=std.simd.u32x4.from_array([1u32,4,16,64])
++    let weight=std.simd.u32x4.from_array([257u32,260,272,320])
+     let z=std.simd.u32x4.splat(0)
+     let a=std.simd.u32x4.select(v>255,weight,z)
+     let b=std.simd.u32x4.select(v>65535,weight,z)
+@@ -111,11 +111,12 @@
+             previous=v
+             v=v.wrapping_sub(before)
+         }
+-        let key=control(v)&255
++        let info=control(v)
++        let key=info&255
+         dst[keypos+j]=key.to_u8()
+         let mask=std.simd.u8x16.load(t.pack,key*16)
+         bytes(v).swizzle(mask).store(mut dst[pos..pos+144],written&127)
+-        written+=t.size[key].to_u64()
++        written+=4+((info>>8)&15)
+     }
+     written
+ }
+@@ -136,7 +137,8 @@
+             previous=v
+             v=v.wrapping_sub(before)
+         }
+-        let key=control(v)&255
++        let info=control(v)
++        let key=info&255
+         dst[i/4]=key.to_u8()
+         let mask=std.simd.u8x16.load(t.pack,key*16)
+         bytes(v).swizzle(mask).store(mut dst,p)

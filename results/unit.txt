@@ -1,0 +1,4 @@
+compressed size 36494.
+Code looks good.
+And you have a little endian architecture.
+Code was vectorized (ARM NEON).

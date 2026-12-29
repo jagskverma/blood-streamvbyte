@@ -1,0 +1,29 @@
+Busy host (481.3 percent), waiting
+measure log
+measure full
+measure four
+Busy host (450.3000000000002 percent), waiting
+measure small
+measure dense
+Busy host (453.09999999999997 percent), waiting
+measure sparse
+measure mixed
+measure sum-log
+measure sum-full
+measure sum-small
+repeat sum-small
+repeat sum-full
+repeat sum-log
+repeat mixed
+repeat sparse
+Busy host (462.7000000000002 percent), waiting
+repeat dense
+repeat small
+repeat four
+Busy host (455.10000000000014 percent), waiting
+repeat full
+repeat log
+footprint log
+footprint full
+footprint four
+footprint small

@@ -1,0 +1,11 @@
+--- build/carry.txt
++++ build/align.txt
+@@ -156,7 +156,7 @@
+ @inline(always)
+ priv fn prefix(v:simd<u32,4>) -> simd<u32,4> {
+     let a=v.wrapping_add(std.simd.u32x4.from_array([0u32,v.lane(0),v.lane(1),v.lane(2)]))
+-    a.wrapping_add(std.simd.u32x4.from_array([0u32,0u32,a.lane(0),a.lane(1)]))
++    a.wrapping_add(words(std.simd.u8x16.alignr(std.simd.u8x16.splat(0),bytes(a),8)))
+ }
+ 
+ @inline(always)

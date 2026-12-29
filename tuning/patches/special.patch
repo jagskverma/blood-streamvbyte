@@ -1,0 +1,21 @@
+--- build/compact.txt
++++ build/special.txt
+@@ -180,6 +180,18 @@
+             pos+=t.size[key].to_u64()
+             bits=bits>>8
+         }
++    } else if keys==0 || keys==18446744073709551615 {
++        let key=keys&255
++        let stride=if key==0 { 4u64 } else { 16u64 }
++        for j in 0u64..4 {
++            let a=prefix(group(t,src,2*j*stride,key))
++            let b=prefix(group(t,src,(2*j+1)*stride,key)).wrapping_add(std.simd.u32x4.splat(a.lane(3)))
++            let y=b.wrapping_add(carry)
++            a.wrapping_add(carry).store_slice(mut out,j*8)
++            y.store_slice(mut out,j*8+4)
++            carry=std.simd.u32x4.splat(y.lane(3))
++        }
++        return 8*stride
+     } else {
+         for j in 0u64..4 {
+             let k=bits&255

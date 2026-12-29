@@ -1,0 +1,81 @@
+--- build/masked.txt
++++ build/pair.txt
+@@ -102,14 +102,14 @@
+ 
+ @inline(always)
+ priv fn pack(t:Tables,x:[u32],mut dst:[u8],delta:bool,prev:u32) -> u64 {
+-    let last=prev
++    let previous=std.simd.u32x4.splat(prev)
+     let i=0u64
+     let p=(x.len()+3)/4
+     while i+4<=x.len() {
+         let v=std.simd.u32x4.load_slice(x,i)
+         if delta {
+-            let before=std.simd.u32x4.from_array([last,v.lane(0),v.lane(1),v.lane(2)])
+-            last=v.lane(3)
++            let before=std.simd.u32x4.from_array([previous.lane(3),v.lane(0),v.lane(1),v.lane(2)])
++            previous=v
+             v=v.wrapping_sub(before)
+         }
+         let key=control(v)&255
+@@ -119,7 +119,7 @@
+         p+=t.size[key].to_u64()
+         i+=4
+     }
+-    put(x,mut dst,i,p,delta,last)
++    put(x,mut dst,i,p,delta,previous.lane(3))
+ }
+ 
+ @inline(always)
+@@ -135,14 +135,30 @@
+ }
+ 
+ @inline(always)
+-priv fn block(t:Tables,keys:u64,src:[u8],mut out:[u32]) -> u64 {
++priv fn block(t:Tables,keys:u64,src:[u8],mut out:[u32],delta:bool,mut carry:simd<u32,4>) -> u64 {
+     let bits=keys
+     let pos=0u64
+-    for j in 0u64..8 {
+-        let key=bits&255
+-        group(t,src,pos&127,key).store_slice(mut out,j*4)
+-        pos+=t.size[key].to_u64()
+-        bits=bits>>8
++    if !delta {
++        for j in 0u64..8 {
++            let key=bits&255
++            group(t,src,pos&127,key).store_slice(mut out,j*4)
++            pos+=t.size[key].to_u64()
++            bits=bits>>8
++        }
++    } else {
++        for j in 0u64..4 {
++            let k=bits&255
++            let l=(bits>>8)&255
++            let q=pos+t.size[k].to_u64()
++            let a=prefix(group(t,src,pos&127,k))
++            let b=prefix(group(t,src,q&127,l)).wrapping_add(std.simd.u32x4.splat(a.lane(3)))
++            let y=b.wrapping_add(carry)
++            a.wrapping_add(carry).store_slice(mut out,j*8)
++            y.store_slice(mut out,j*8+4)
++            carry=std.simd.u32x4.splat(y.lane(3))
++            pos=q+t.size[l].to_u64()
++            bits=bits>>16
++        }
+     }
+     pos
+ }
+@@ -152,12 +168,10 @@
+     let carry=std.simd.u32x4.splat(prev)
+     let i=0u64
+     let p=(out.len()+3)/4
+-    if !delta {
+-        while i+32<=out.len() && p+144<=src.len() {
++    while i+32<=out.len() && p+144<=src.len() {
+             let keys=std.bytes.load_u64_le(src,i/4)
+-            p+=block(t,keys,src[p..p+144],mut out[i..i+32])
++            p+=block(t,keys,src[p..p+144],mut out[i..i+32],delta,mut carry)
+             i+=32
+-        }
+     }
+     // Compute both local scans before adding the carry across groups.
+     while i+8<=out.len() && p+32<=src.len() {

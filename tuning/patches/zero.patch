@@ -1,0 +1,19 @@
+--- build/align.txt
++++ build/zero.txt
+@@ -172,6 +172,16 @@
+     let pos=0u64
+     let offsets=ends(keys)
+     let cursor=offsets
++    if delta && keys==0 {
++        for j in 0u64..4 {
++            let a=prefix(group(t,src,j*8,0))
++            let b=prefix(group(t,src,j*8+4,0)).wrapping_add(std.simd.u32x4.splat(a.lane(3)))
++            a.wrapping_add(carry).store_slice(mut out,j*8)
++            b.wrapping_add(carry).store_slice(mut out,j*8+4)
++            carry=carry.wrapping_add(std.simd.u32x4.splat(b.lane(3)))
++        }
++        return 32
++    }
+     if !delta {
+         if keys==18446744073709551615 {
+             for j in 0u64..8 { std.simd.u32x4.load(src,16*j).store_slice(mut out,4*j) }

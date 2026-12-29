@@ -1,0 +1,137 @@
+namespace lab
+
+// Account for desktop services, exclude only this runner. Never stop other jobs.
+priv fn quiet() -> str needs { std.sys.Host } fails { std.sys.IoError } {
+    let waits=0u64
+    let pid=std.sys.Process.pid().to_u64()
+    while true {
+        let cmd=std.sys.command("/bin/ps")
+        cmd.args=["-A","-o","pid=,pcpu=,ucomm="]
+        let proc=std.sys.Process.run_status(cmd)?
+        assert proc.status is .Code { code:0 }
+        let total=0.0f64
+        let busy=false
+        for row in std.text.split(proc.stdout,"\n") {
+            let fields=std.text.split_whitespace(row)
+            if fields.len()<3 || (std.num.parse_u64(fields[0]) ?? 0u64)==pid { continue }
+            let cpu=std.num.parse_f64(fields[1]) ?? 1000.0
+            total+=cpu
+            let app=fields[2]
+            if (cpu>90.0 && app!="mediaanalysisd") ||
+               (cpu>10.0 && (app=="lab" || app=="perf" || app=="compare" || app=="fair" || app=="bench")) { busy=true }
+        }
+        assert total>0.0
+        if !busy && total<320.0 { return "$total,$waits" }
+        if waits%10==0 { std.sys.Stdio.eprintln("Busy host ($total percent), waiting") }
+        waits+=1
+        std.sys.Clock.sleep(std.time.seconds(3))
+    }
+    ""
+}
+
+priv fn peak() -> i64 needs { C } {
+    let usage:[i64;32]=[0;32]
+    assert C.rss(0,mut usage)==0
+    usage[4]
+}
+
+// Same allocation policy and padding for both languages. Retain a changing sample
+// from every call, including those whose buffers are freed within the interval.
+priv fn batch(t:svb.Tables,x:[u32],src:[u8],len:u64,mut dst:[u8],mut y:[u32],
+              d:bool,dec:bool,m:u64,reps:u64) -> u64 needs { C } {
+    let sum=0u64
+    for r in 0..reps {
+        let j=(r*997+len/2)
+        if dec {
+            if m>=6 {
+                let z=Vec.filled(x.len(),0u32)
+                sum+=expand(t,src,len,mut z,d,0,m)+z[j%x.len()].to_u64()
+            } else {
+                sum+=expand(t,src,len,mut y,d,0,m)+y[j%x.len()].to_u64()
+            }
+        } else {
+            if m>=6 {
+                let b=Vec.filled(dst.len(),0u8)
+                sum+=compress(t,x,mut b,d,0,m)+b[j%len].to_u64()
+            } else {
+                sum+=compress(t,x,mut dst,d,0,m)+dst[j%len].to_u64()
+            }
+        }
+    }
+    sum
+}
+
+priv fn run() needs { C,std.sys.Host } fails { std.sys.IoError } {
+    let t=svb.tables()
+    let frozen=std.sys.Fs.read_text("results/inputs.csv") ?? ""
+    let log=std.text.Builder.new()
+    log.push_line("dataset,n,delta,decode,method,round,position,reps,elapsed_ns,bytes,sink,host_pct,waits")
+    for k in 0u64..10 {
+        for n in [1024u64,32768,500000,4194304] {
+            let host=quiet()?
+            let x=data(k,n)
+            let a=check(t,x,false,0)
+            let b=check(t,x,true,0)
+            assert std.text.contains(frozen,"${name(k)},$n,${hash(x)},$a,$b\n")
+            let cap=svb.bound(n.to_u32())+16
+            let src=Vec.filled(cap,0u8)
+            let dst=Vec.filled(cap,0u8)
+            let y=Vec.filled(n,0u32)
+            let reps=(1000000+n-1)/n
+            for d in [false,true] {
+                let len=compress(t,x,mut src,d,0,2)
+                for dec in [false,true] {
+                    let expected=0u64
+                    for trial in 0u64..11 {
+                        for pos in 0u64..8 {
+                            let pair=(pos/2+trial)%4
+                            let m=pair*2+((pos+trial)%2)
+                            let start=std.sys.Clock.now()
+                            let sum=batch(t,x,src,len,mut dst,mut y,d,dec,m,reps)
+                            let ns=std.sys.Clock.now()-start
+                            if trial==0 && pos==0 { expected=sum }
+                            assert sum==expected && ns>0
+                            if trial>=2 {
+                                log.push_line("${name(k)},$n,$d,$dec,$m,${trial-2},$pos,$reps,$ns,$len,$sum,$host")
+                            }
+                        }
+                    }
+                }
+            }
+            std.sys.Stdio.eprintln("Completed ${name(k)} $n")
+            std.sys.Fs.write_atomic("results/samples.csv",log.view_of())?
+        }
+    }
+}
+
+// Fresh process. Keep both source buffers live through the final reading.
+priv fn memory() needs { C,std.sys.Host } fails { std.sys.IoError } {
+    let n=4194304u64
+    let m=std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0u64
+    let dec=std.sys.Env.arg(2) is .Some("decode")
+    let d=std.sys.Env.arg(3) is .Some("delta")
+    let x=data(0,n)
+    let b=Vec.filled(svb.bound(n.to_u32())+16,0u8)
+    let len=C.encode(x,n.to_u32(),mut b)
+    if d { len=C.diff(x,n.to_u32(),mut b,0) }
+    let t=svb.tables()
+    let base=peak()
+    let after=0i64
+    let high=0i64
+    let used=0u64
+    if dec {
+        let y=Vec.filled(n,0u32)
+        after=peak()
+        used=expand(t,b,len,mut y,d,0,m)
+        high=peak()
+        assert hash(y)==hash(x)
+    } else {
+        let dst=Vec.filled(b.len(),0u8)
+        after=peak()
+        used=compress(t,x,mut dst,d,0,m)
+        high=peak()
+        for j in 0..len { assert b[j]==dst[j] }
+    }
+    assert len==used
+    std.sys.Stdio.write_out("$m,$dec,$d,$base,$after,$high,${high-base},${high-after}\n")?
+}

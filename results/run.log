@@ -1,0 +1,68 @@
+test "$(git -C comparison/upstream rev-parse HEAD)" = 6ac9df7ec17d5f9a4ab0ef1c14d7c59d6a118195
+test "$(git -C comparison/sea_counters rev-parse HEAD)" = 1d5478633f2ced0979bdd4d8aeb5718426e39138
+git -C comparison/upstream diff --exit-code HEAD
+git -C comparison/sea_counters diff --exit-code HEAD
+blood --db build/db test --release
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
+./build/svb
+count=8 previous=0 bytes=15 hex=40550064c82c019001f4015802bc02
+decoded 0 100 200 300 400 500 600 700
+mkdir -p results
+./build/unit > results/unit.txt
+./build/compare check
+976 cases passed, six encoder and opposite decoder pairs each
+cmp comparison/frozen.csv results/inputs.csv
+./build/compare bench
+Completed log 1024
+Completed log 32768
+Completed log 500000
+Completed log 4194304
+Completed full 1024
+Completed full 32768
+Completed full 500000
+Completed full 4194304
+Busy host (350.69999999999993 percent), waiting
+Completed four 1024
+Completed four 32768
+Busy host (263.8 percent), waiting
+Completed four 500000
+Completed four 4194304
+Completed small 1024
+Completed small 32768
+Completed small 500000
+Completed small 4194304
+Busy host (262.90000000000003 percent), waiting
+Completed dense 1024
+Completed dense 32768
+Busy host (326.9000000000001 percent), waiting
+Completed dense 500000
+Completed dense 4194304
+Completed sparse 1024
+Completed sparse 32768
+Completed sparse 500000
+Completed sparse 4194304
+Busy host (227.39999999999995 percent), waiting
+Completed mixed 1024
+Completed mixed 32768
+Completed mixed 500000
+Completed mixed 4194304
+Completed sum-log 1024
+Completed sum-log 32768
+Completed sum-log 500000
+Completed sum-log 4194304
+Completed sum-full 1024
+Completed sum-full 32768
+Completed sum-full 500000
+Completed sum-full 4194304
+Completed sum-small 1024
+Completed sum-small 32768
+Completed sum-small 500000
+Completed sum-small 4194304
+/Library/Developer/CommandLineTools/usr/bin/make memory
+test "$(git -C comparison/upstream rev-parse HEAD)" = 6ac9df7ec17d5f9a4ab0ef1c14d7c59d6a118195
+test "$(git -C comparison/sea_counters rev-parse HEAD)" = 1d5478633f2ced0979bdd4d8aeb5718426e39138
+git -C comparison/upstream diff --exit-code HEAD
+git -C comparison/sea_counters diff --exit-code HEAD
+./build/compare quiet
+223.5,0
+./build/perf > results/perf.txt 2> results/perf.stderr

@@ -1,0 +1,51 @@
+namespace report
+
+// Each distribution and size contributes one paired median per operation.
+priv fn middle(a:[u64]) -> f64 {
+    (a[(a.len()-1)/2]+a[a.len()/2]).to_f64()/2000000.0
+}
+
+priv fn overview() needs { std.sys.Host } fails { std.sys.IoError } {
+    let lines=std.text.split(std.sys.Fs.read_text("results/summary.csv") ?? "","\n")
+    let md=std.text.Builder.new()
+    md.push_str("# Across inputs\n\nEach operation has 40 equally weighted cases. Speed is Blood throughput divided by C throughput in paired trials. The table summarizes case medians. Wins count values above 1. A wide interval means the time Q3 exceeded 1.1 times Q1 for Blood.\n\n|Path|Mode|Operation|Median speed|Range|Wins|Wide intervals|Lowest speed case|\n|---|---|---|---:|---:|---:|---:|---|\n")
+    let sizes=std.text.Builder.new()
+    sizes.push_str("\n## Native throughput by input size\n\nMedian of ten case medians at each size, with the same weight for each distribution.\n\n|Mode|Operation|1,024|32,768|500,000|4,194,304|\n|---|---|---:|---:|---:|---:|\n")
+    for m in [1u64,3,5,7] {
+        for d in 0u64..2 {
+            let mode=if d==0 { "Plain" } else { "Delta" }
+            for op in 0u64..2 {
+                let action=if op==0 { "Encode" } else { "Decode" }
+                let ratios:Vec<u64>=[]
+                let wins=0u64
+                let wide=0u64
+                let worst=1000000000u64
+                let case_id=""
+                if m==3 { sizes.push_str("|$mode|$action|") }
+                for size in 0u64..4 {
+                    let subset:Vec<u64>=[]
+                    for k in 0u64..10 {
+                        let i=1+((k*4+size)*4+d*2+op)*8+m
+                        let f=std.text.split(lines[i],",")
+                        assert f[4]==label(m)
+                        let x=std.num.parse_f64(f[14]) ?? 0.0
+                        let r=(x*1e6+0.5).to_u64()
+                        assert r>0
+                        if r<worst { worst=r; case_id="${f[0]} ${f[1]}" }
+                        if r>1000000 { wins+=1 }
+                        if (std.num.parse_f64(f[11]) ?? 0.0)>1.1*(std.num.parse_f64(f[9]) ?? 0.0) { wide+=1 }
+                        ratios.push(r)
+                        subset.push(r)
+                    }
+                    subset.sort()
+                    if m==3 { sizes.push_str("${fmt(middle(subset))}×|") }
+                }
+                if m==3 { sizes.push_str("\n") }
+                ratios.sort()
+                md.push_line("|${label(m)}|$mode|$action|${fmt(middle(ratios))}×|${fmt(ratios[0].to_f64()/1e6)}–${fmt(ratios[39].to_f64()/1e6)}|$wins|$wide|$case_id|")
+            }
+        }
+    }
+    md.push_str(sizes.to_str())
+    std.sys.Fs.write_atomic("results/overview.md",md.view_of())?
+}

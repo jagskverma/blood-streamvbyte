@@ -1,0 +1,78 @@
+namespace lab
+
+priv extern service Branch {
+    fn decode(@ptr b:[u8],@ptr mut y:[u32],n:u32) -> u64 = "streamvbyte_decode_branchy";
+}
+
+priv fn decode(m:u64,t:svb.Tables,old:prior.Tables,b:[u8],len:u64,mut y:[u32]) -> u64 needs { C,Branch } {
+    let count=y.len().to_u32()
+    if m==0 { return Branch.decode(b,mut y,count) }
+    if m==1 { return prior.decode_trusted(old,b[0..len],mut y,false,0) }
+    if m==2 { return svb.decode_trusted(t,b[0..len],mut y,false,0) }
+    C.decode(b,mut y,count)
+}
+
+priv fn exercise(t:svb.Tables,old:prior.Tables,k:u64,n:u64,rounds:u64,base:u64,host:str,
+                 mut log:std.text.Builder) needs { C,Branch,std.sys.Host } fails { std.sys.IoError } {
+    let x=data(k,n)
+    let src=Vec.filled(svb.bound(n.to_u32())+16,0u8)
+    let y=Vec.filled(n,0u32)
+    let len=C.encode(x,n.to_u32(),mut src)
+    let manifest=std.sys.Fs.read_text("comparison/frozen.csv") ?? ""
+    assert std.text.contains(manifest,"${name(k)},$n,${hash(x)},$len,")
+    let labels=["branchy","prior","blood","default"]
+    let ways=labels.len()
+    let reps=(1000000+n-1)/n
+    for m in 0..ways {
+        for i in 0..n { y[i]=x[i]^1 }
+        assert decode(m,t,old,src,len,mut y)==len
+        for i in 0..n { assert x[i]==y[i] }
+    }
+    if rounds==0 { return }
+    let expect=0u64
+    // Balanced order, reversed on successive rounds. All paths use the same addresses.
+    for r in 0..rounds+2 {
+        for j in 0..ways {
+            let slot=if r%2==0 { j } else { ways-1-j }
+            let m=(slot+r/2+k+base)%ways
+            let sink=0u64
+            let start=std.sys.Clock.now()
+            for h in 0..reps {
+                let used=decode(m,t,old,src,len,mut y)
+                sink+=used+y[(h*997+len/2)%n].to_u64()
+            }
+            let elapsed=std.sys.Clock.now()-start
+            if r==0 && j==0 { expect=sink }
+            assert elapsed>0 && sink==expect
+            if r>=2 {
+                log.push_line("${name(k)},$n,$len,${labels[m]},${r-2},$j,$reps,$elapsed,$sink,$host")
+            }
+        }
+    }
+}
+
+priv fn sweep(op:str) needs { std.sys.Host,C,Branch } fails { std.sys.IoError } {
+    if op=="footprint" { footprint()?; return }
+    let t=svb.tables()
+    let old=prior.tables()
+    let log=std.text.Builder.new()
+    log.push_line("dataset,n,bytes,method,round,position,reps,elapsed_ns,sink,host_pct,waits")
+    let checking=op=="check"
+    let rounds=if checking { 0u64 } else if op=="measure" { 32u64 } else { 16u64 }
+    let base=if op=="repeat" { 3u64 } else { 0u64 }
+    assert checking || op=="repeat" || op=="measure"
+    for step in 0u64..10 {
+        let k=if base==0 { step } else { 9-step }
+        let host=if checking { "" } else { quiet()? }
+        let sizes=[1024u64,32768,500000,4194304]
+        for j in 0u64..4 {
+            let n=sizes[if base==0 { j } else { 3-j }]
+            exercise(t,old,k,n,rounds,base,host,mut log)?
+        }
+        if !checking { std.sys.Fs.write_atomic("width/$op.csv",log.view_of())? }
+        std.sys.Stdio.eprintln("$op ${name(k)}")
+    }
+}
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    provide { std.Unsafe } { provide { C,Branch } { sweep(std.sys.Env.arg(0) ?? "check")? } }
+}

@@ -1,0 +1,16 @@
+./build/history-report
+ref 0 size 0 median 1.126 wins 10 strong 6 losses_below_098 0
+ref 0 size 1 median 1.225 wins 9 strong 6 losses_below_098 0
+ref 0 size 2 median 1.177 wins 10 strong 9 losses_below_098 0
+ref 0 size 3 median 1.174 wins 9 strong 7 losses_below_098 0
+ref 0 size 4 median 1.161 wins 38 strong 28 losses_below_098 0
+ref 1 size 0 median 1.020 wins 9 strong 0 losses_below_098 0
+ref 1 size 1 median 1.003 wins 6 strong 0 losses_below_098 0
+ref 1 size 2 median 1.001 wins 5 strong 2 losses_below_098 0
+ref 1 size 3 median 1.002 wins 7 strong 0 losses_below_098 0
+ref 1 size 4 median 1.004 wins 27 strong 2 losses_below_098 0
+ref 2 size 0 median 2.442 wins 10 strong 10 losses_below_098 0
+ref 2 size 1 median 1.672 wins 10 strong 10 losses_below_098 0
+ref 2 size 2 median 1.384 wins 10 strong 10 losses_below_098 0
+ref 2 size 3 median 1.373 wins 10 strong 9 losses_below_098 0
+ref 2 size 4 median 1.475 wins 40 strong 39 losses_below_098 0

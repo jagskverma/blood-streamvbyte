@@ -1,0 +1,39 @@
+namespace report
+
+priv fn reuse() needs { std.sys.Host } fails { std.sys.IoError } {
+    let rows=std.text.split(std.sys.Fs.read_text("width/footprint.csv") ?? "","\n")
+    let frozen=std.text.split(std.sys.Fs.read_text("comparison/frozen.csv") ?? "","\n")
+    let methods=["branchy","prior","blood","default"]
+    assert rows.len()==514
+    let table=std.text.Builder.new()
+    table.push_str("# Fixed frame, variable reuse\n\nMedian ns per integer. Columns give source and output counts. Each sample decodes the same 32,768 values 128 times.\n\n|Input|Path|1 / 1|128 / 1|1 / 128|128 / 128|\n|---|---|---:|---:|---:|---:|\n")
+    for k in 0u64..4 {
+        let f=std.text.split(frozen[4*k+2],",")
+        let times=Vec.filled(128,0u64)
+        let sink=0u64
+        for i in 0u64..128 {
+            let r=std.text.split(rows[1+k*128+i],",")
+            let round=i/16
+            let mode=(i/4%4+round+2+k)%4
+            let j=i%4
+            let m=((if round%2==0 { j } else { 3-j })+round/2+1+mode+k)%4
+            assert r[0]==f[0] && r[1]==f[1] && r[2]==f[3] && r[3]==methods[m]
+            assert num(r[4])==round && num(r[5])==j && num(r[6])==128 && num(r[7])>0
+            if i==0 { sink=num(r[8]) }
+            assert sink==num(r[8]) && num(r[11])==(if mode%2==0 { 1u64 } else { 128u64 })
+            assert num(r[12])==(if mode<2 { 1u64 } else { 128u64 })
+            times[m*32+mode*8+round]=num(r[7])
+        }
+        for m in 0u64..4 {
+            table.push_str("|${f[0]}|${methods[m]}|")
+            for mode in 0u64..4 {
+                let p=m*32+mode*8
+                let v=times.slice(p,p+8)
+                v.sort()
+                table.push_str("${fmt(median(v)/4194304.0)}|")
+            }
+            table.push_str("\n")
+        }
+    }
+    std.sys.Fs.write_atomic("width/footprint.md",table.view_of())?
+}

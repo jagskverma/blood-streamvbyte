@@ -1,0 +1,33 @@
+--- build/initial.txt
++++ build/fixed.txt
+@@ -2,15 +2,15 @@
+ 
+ // Immutable after construction. Share across streams and reuse on every call.
+ pub struct Tables {
+-    priv pack:Vec<u8>
+-    priv expand:Vec<u8>
+-    priv size:Vec<u8>
++    priv pack:[u8;4096]
++    priv expand:[u8;4096]
++    priv size:[u8;256]
+ }
+ 
+ pub fn tables() -> Tables {
+-    let pack=Vec.filled(4096,255u8)
+-    let expand=Vec.filled(4096,255u8)
+-    let size=Vec.filled(256,0u8)
++    let pack:[u8;4096]=[255;4096]
++    let expand:[u8;4096]=[255;4096]
++    let size:[u8;256]=[0;256]
+     for key in 0u64..256 {
+         let p=0u64
+         for j in 0u64..4 {
+@@ -112,7 +112,7 @@
+             last=v.lane(3)
+             v=v.wrapping_sub(before)
+         }
+-        let key=control(v)
++        let key=control(v)&255
+         dst[i/4]=key.to_u8()
+         let mask=std.simd.u8x16.load(t.pack,key*16)
+         bytes(v).swizzle(mask).store(mut dst,p)

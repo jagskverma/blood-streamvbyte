@@ -1,0 +1,25 @@
+--- build/block.txt
++++ build/masked.txt
+@@ -140,8 +140,8 @@
+     let pos=0u64
+     for j in 0u64..8 {
+         let key=bits&255
+-        group(t,src,pos,key).store_slice(mut out,j*4)
+-        pos+=1+(t.size[key].wrapping_sub(1)&15).to_u64()
++        group(t,src,pos&127,key).store_slice(mut out,j*4)
++        pos+=t.size[key].to_u64()
+         bits=bits>>8
+     }
+     pos
+@@ -153,9 +153,9 @@
+     let i=0u64
+     let p=(out.len()+3)/4
+     if !delta {
+-        while i+32<=out.len() && p+128<=src.len() {
++        while i+32<=out.len() && p+144<=src.len() {
+             let keys=std.bytes.load_u64_le(src,i/4)
+-            p+=block(t,keys,src[p..p+128],mut out[i..i+32])
++            p+=block(t,keys,src[p..p+144],mut out[i..i+32])
+             i+=32
+         }
+     }

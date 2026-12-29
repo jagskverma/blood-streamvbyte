@@ -1,0 +1,78 @@
+namespace lab
+
+priv extern service Branch {
+    fn plain(@ptr b:[u8],@ptr mut y:[u32],n:u32) -> u64 = "streamvbyte_decode_branchy";
+    fn delta(@ptr b:[u8],@ptr mut y:[u32],n:u32,p:u32) -> u64 = "streamvbyte_delta_decode_branchy";
+}
+
+priv fn compare(t:svb.Tables,old:prior.Tables,k:u64,n:u64,mut log:std.text.Builder)
+    needs { C,Branch,std.sys.Host } fails { std.sys.IoError } {
+    let host=quiet()?
+    let x=data(k,n)
+    let cap=svb.bound(n.to_u32())+16
+    let src=Vec.filled(cap,0u8)
+    let dst=Vec.filled(cap,0u8)
+    let y=Vec.filled(n,0u32)
+    let reps=(1000000+n-1)/n
+    let labels=["default","before","after","branchy"]
+    let manifest=std.sys.Fs.read_text("comparison/frozen.csv") ?? ""
+    let plain=check(t,x,false,0)
+    let diff=check(t,x,true,0)
+    assert std.text.contains(manifest,"${name(k)},$n,${hash(x)},$plain,$diff\n")
+    for d in [false,true] {
+        let len=compress(t,x,mut src,d,0,2)
+        for dec in [false,true] {
+            let ways=if dec { 4u64 } else { 3u64 }
+            let expected=0u64
+            for trial in 0u64..11 {
+                for pos in 0..ways {
+                    let m=((trial/2)+(if trial%2==0 { pos } else { ways-1-pos }))%ways
+                    let sink=0u64
+                    let start=std.sys.Clock.now()
+                    for r in 0..reps {
+                        let j=r*997+len/2
+                        if dec {
+                            let used=if m==0 { expand(t,src,len,mut y,d,0,2) }
+                                else if m==1 { prior.decode_trusted(old,src[0..len],mut y,d,0) }
+                                else if m==2 { svb.decode_trusted(t,src[0..len],mut y,d,0) }
+                                else if d { Branch.delta(src,mut y,n.to_u32(),0) }
+                                else { Branch.plain(src,mut y,n.to_u32()) }
+                            sink+=used+y[j%n].to_u64()
+                        } else {
+                            let size=if m==0 { compress(t,x,mut dst,d,0,2) }
+                                else if m==1 { prior.encode_trusted(old,x,mut dst,d,0) }
+                                else { svb.encode_trusted(t,x,mut dst,d,0) }
+                            sink+=size+dst[j%len].to_u64()
+                        }
+                    }
+                    let elapsed=std.sys.Clock.now()-start
+                    if trial==0 && pos==0 { expected=sink }
+                    assert elapsed>0 && sink==expected
+                    if trial==0 {
+                        if dec { for i in 0..n { assert x[i]==y[i] } }
+                        else { for i in 0..len { assert dst[i]==src[i] } }
+                    }
+                    if trial>=2 {
+                        log.push_line("${name(k)},$n,$d,$dec,${labels[m]},${trial-2},$pos,$reps,$elapsed,$len,$sink,$host")
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    provide { std.Unsafe } { provide { C,Branch } {
+        let t=svb.tables()
+        let old=prior.tables()
+        let log=std.text.Builder.new()
+        log.push_line("dataset,n,delta,decode,method,round,position,reps,elapsed_ns,bytes,sink,host_pct,waits")
+        for k in 0u64..10 {
+            for n in [1024u64,32768,500000,4194304] {
+                compare(t,old,k,n,mut log)?
+                std.sys.Fs.write_atomic("tuning/paired.csv",log.view_of())?
+                std.sys.Stdio.eprintln("Paired ${name(k)} $n")
+            }
+        }
+    } }
+}

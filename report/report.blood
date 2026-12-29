@@ -1,0 +1,116 @@
+namespace report
+
+priv fn num(s:str) -> u64 {
+    let x=std.num.parse_u64(s) ?? 18446744073709551615u64
+    assert x!=18446744073709551615u64
+    x
+}
+
+priv fn fmt(x:f64) -> str {
+    let v=(x*1000.0+0.5).to_u64()
+    "${v/1000}.${v/100%10}${v/10%10}${v%10}"
+}
+
+priv fn label(m:u64) -> str {
+    let a=["C scalar","Blood scalar","C native","Blood SIMD","C checked","Blood checked","C fresh","Blood fresh"]
+    a[m].clone()
+}
+
+priv fn header(title:str,subtitle:str,h:u64) -> std.text.Builder {
+    let b=std.text.Builder.new()
+    b.push_line("<svg xmlns='http://www.w3.org/2000/svg' width='990' height='$h' viewBox='0 0 990 $h' font-family='Helvetica,Arial,sans-serif' font-size='16' fill='#142c3c'><title>$title</title>")
+    b.push_line("<rect width='100%' height='100%' fill='#f9faf6'/><text x='26' y='40' font-size='26' font-weight='bold'>$title</text><text x='26' y='70' fill='#496174'>$subtitle</text>")
+    b
+}
+
+priv fn bar(mut b:std.text.Builder,x:u64,y:u64,w:f64,value:f64,color:str) {
+    b.push_line("<rect x='$x' y='${y-13}' height='14' width='$w' fill='$color'/><text x='${x+w.to_u64()+8}' y='$y'>${fmt(value)}</text>")
+}
+
+priv fn main_table() needs { std.sys.Host } fails { std.sys.IoError } {
+    let lines=std.text.split(std.sys.Fs.read_text("results/samples.csv") ?? "","\n")
+    let inputs=std.text.split(std.sys.Fs.read_text("results/inputs.csv") ?? "","\n")
+    assert inputs.len()==42 && lines.len()==11522
+    let csv=std.text.Builder.new()
+    csv.push_line("dataset,n,delta,decode,method,bytes,bytes_per_int,bytes_over_raw,bytes_over_c,ns_int_q1,ns_int_median,ns_int_q3,ints_per_s,paired_speed_q1,paired_speed_median,paired_speed_q3")
+    let md=std.text.Builder.new()
+    md.push_str("# Matched measurements\n\nNine trials per row. Times are median ns/int. Speed is the median paired throughput ratio to C in the same column group. The interval spans Q1–Q3. [Complete CSV](summary.csv) includes integers per second, time quartiles and compression.\n")
+    let speed=header("Throughput relative to native C","500,000 integers   ·   trusted, reused buffers   ·   paired medians and middle 50%",852)
+    let size=header("Bytes per integer","500,000 integers   ·   identical bytes in both languages   ·   dashed line at 4 bytes",492)
+    for j in 0u64..2 {
+        let x=204+j*390
+        let mode=if j==0 { "Plain" } else { "Delta" }
+        let op=if j==0 { "Encode" } else { "Decode" }
+        size.push_line("<text x='$x' y='110' font-weight='bold'>$mode</text><path d='M${x+280} 118v348' stroke='#728693' stroke-dasharray='4 4'/>")
+        speed.push_line("<text x='$x' y='110' font-weight='bold'>$op</text><path d='M${x+90} 120v706' stroke='#728693' stroke-dasharray='4 4'/><text x='${x+82}' y='110'>1×</text>")
+    }
+    let offset=1u64
+    for idx in 0u64..40 {
+        let input=std.text.split(inputs[idx+1],",")
+        let dataset=input[0]
+        let n=num(input[1])
+        let row=idx/4
+        if idx%4==0 { md.push_str("\n## $dataset\n\n|N|Mode|Op|Path|C|Blood|Speed|Q1–Q3|B/int|\n|---:|---|---|---|---:|---:|---:|---:|---:|\n") }
+        for d in 0u64..2 {
+            let mode=if d==0 { "plain" } else { "delta" }
+            let bytes=num(input[3+d])
+            let bpi=bytes.to_f64()/n.to_f64()
+            let color=if d==0 { "#126497" } else { "#007962" }
+            if n==500000 {
+                let y=144+row*35
+                if d==0 { size.push_line("<text x='26' y='$y'>$dataset</text>") }
+                bar(mut size,204+d*390,y,70.0*bpi,bpi,color)
+            }
+            for op in 0u64..2 {
+                let action=if op==0 { "encode" } else { "decode" }
+                let times=Vec.filled(72,0u64)
+                let work=0u64
+                let sink=0u64
+                for j in 0u64..72 {
+                    let f=std.text.split(lines[offset],",")
+                    offset+=1
+                    assert f.len()==13 && f[0]==dataset && num(f[1])==n
+                    assert f[2]=="${d==1}" && f[3]=="${op==1}" && num(f[9])==bytes
+                    let m=num(f[4])
+                    let r=num(f[5])
+                    assert r==j/8 && num(f[6])==j%8 && times[m*9+r]==0
+                    times[m*9+r]=num(f[8])
+                    if j==0 { work=n*num(f[7]); sink=num(f[10]) }
+                    assert work==n*num(f[7]) && sink==num(f[10]) && times[m*9+r]>0
+                }
+                let ctime=0.0f64
+                for m in 0u64..8 {
+                    let a=times.slice(m*9,m*9+9)
+                    let ratios:Vec<u64>=[]
+                    for r in 0u64..9 { ratios.push(1000000*times[(m-m%2)*9+r]/a[r]) }
+                    a.sort()
+                    ratios.sort()
+                    let q1=ratios[2].to_f64()/1e6
+                    let ratio=ratios[4].to_f64()/1e6
+                    let q3=ratios[6].to_f64()/1e6
+                    let w=work.to_f64()
+                    let med=a[4].to_f64()/w
+                    let rate=(1e9/med).to_u64()
+                    csv.push_line("$dataset,$n,${d==1},${op==1},${label(m)},$bytes,$bpi,${bpi/4.0},1,${a[2].to_f64()/w},$med,${a[6].to_f64()/w},$rate,$q1,$ratio,$q3")
+                    if m%2==0 { ctime=med; continue }
+                    md.push_line("|$n|$mode|$action|${label(m)}|${fmt(ctime)}|${fmt(med)}|${fmt(ratio)}×|${fmt(q1)}–${fmt(q3)}|${fmt(bpi)}|")
+                    if n==500000 && m==3 {
+                        let y=146+row*70+d*28
+                        let x=204+op*390
+                        if op==0 { speed.push_line("<text x='26' y='$y' fill='$color'>$dataset · $mode</text>") }
+                        let loc=x.to_f64()+90.0*ratio
+                        speed.push_line("<path d='M$x ${y-5}h${90.0*ratio}' stroke='#cbd9dd' stroke-width='2'/><path d='M${x.to_f64()+90.0*q1} ${y-5}H${x.to_f64()+90.0*q3}' stroke='$color' stroke-width='5'/><circle cx='$loc' cy='${y-5}' r='5' fill='$color'/><text x='${x+295}' y='$y'>${fmt(ratio)}×</text>")
+                    }
+                }
+            }
+        }
+    }
+    size.push_line("</svg>")
+    speed.push_line("</svg>")
+    std.sys.Fs.write_atomic("results/summary.csv",csv.view_of())?
+    std.sys.Fs.write_atomic("results/TABLES.md",md.view_of())?
+    std.sys.Fs.write_atomic("results/size.svg",size.view_of())?
+    std.sys.Fs.write_atomic("results/speed.svg",speed.view_of())?
+}
+
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } { main_table()?; overview()?; if std.sys.Env.arg(0) is .Some("paired") { paired()?; probes()? } }

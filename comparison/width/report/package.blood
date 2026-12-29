@@ -1,0 +1,5 @@
+Package {
+    name: "summary"
+    entry: "report.main"
+    caps: [.Net,.Random,.Scheduler,.Tty,.Clock,.Fs,.Process,.Env,.Stdio]
+}

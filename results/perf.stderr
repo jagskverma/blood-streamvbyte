@@ -1,0 +1,8 @@
+Warning: hardware performance counters are unavailable.
+Timing will be reported, but instruction/cycle/branch/cache-miss
+counts will be omitted. To enable detailed counters:
+  Linux: relax perf_event_paranoid, e.g.
+    sudo sysctl -w kernel.perf_event_paranoid=0
+    (or run this binary with sudo)
+  macOS (Apple Silicon): run this binary with sudo to access kpc.
+

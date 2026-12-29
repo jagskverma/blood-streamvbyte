@@ -1,0 +1,126 @@
+pub fn simple(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%32==0 && src.len()>=p+n*4 {
+        let data=src[p..p+n*4]
+        let keys=src[0..p]
+        for j in 0..n/32 {
+            if std.bytes.load_u64_le(keys,j*8)!=0xffffffffffffffff { return unpack_plain(t,src,mut out) }
+            wide(data[j*128..j*128+128],mut out[j*32..j*32+32])
+        }
+        return p+n*4
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn paired(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%32==0 && src.len()>=p+n*4 {
+        let data=src[p..p+n*4]
+        let keys=src[0..p]
+        for j in 0..n/32 {
+            if std.bytes.load_u64_le(keys,j*8)!=0xffffffffffffffff { return unpack_plain(t,src,mut out) }
+            std.simd.u32x8.load(data,j*128+0).store_slice(mut out,j*32+0)
+            std.simd.u32x8.load(data,j*128+32).store_slice(mut out,j*32+8)
+            std.simd.u32x8.load(data,j*128+64).store_slice(mut out,j*32+16)
+            std.simd.u32x8.load(data,j*128+96).store_slice(mut out,j*32+24)
+        }
+        return p+n*4
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn staged(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%32==0 && src.len()>=p+n*4 {
+        let data=src[p..p+n*4]
+        let keys=src[0..p]
+        for j in 0..n/32 {
+            if std.bytes.load_u64_le(keys,j*8)!=0xffffffffffffffff { return unpack_plain(t,src,mut out) }
+            let z0=std.simd.u32x8.load(data,j*128+0)
+            let z1=std.simd.u32x8.load(data,j*128+32)
+            let z2=std.simd.u32x8.load(data,j*128+64)
+            let z3=std.simd.u32x8.load(data,j*128+96)
+            z0.store_slice(mut out,j*32+0)
+            z1.store_slice(mut out,j*32+8)
+            z2.store_slice(mut out,j*32+16)
+            z3.store_slice(mut out,j*32+24)
+        }
+        return p+n*4
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn lanes(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%32==0 && src.len()>=p+n*4 {
+        let data=src[p..p+n*4]
+        let keys=src[0..p]
+        for j in 0..n/32 {
+            if std.bytes.load_u64_le(keys,j*8)!=0xffffffffffffffff { return unpack_plain(t,src,mut out) }
+            for k in 0u64..8 { std.simd.u32x4.load(data,j*128+k*16).store_slice(mut out,j*32+k*4) }
+        }
+        return p+n*4
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn fold64(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%64==0 && src.len()>=p+n*4 {
+        let data=src[p..p+n*4]
+        let keys=src[0..p]
+        for j in 0..n/64 {
+            if (std.bytes.load_u64_le(keys,j*16+0)&std.bytes.load_u64_le(keys,j*16+8))!=0xffffffffffffffff { return unpack_plain(t,src,mut out) }
+            for k in 0u64..2 { wide(data[j*256+k*128..j*256+k*128+128],mut out[j*64+k*32..j*64+k*32+32]) }
+        }
+        return p+n*4
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn fold128(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%128==0 && src.len()>=p+n*4 {
+        let data=src[p..p+n*4]
+        let keys=src[0..p]
+        for j in 0..n/128 {
+            if (std.bytes.load_u64_le(keys,j*32+0)&std.bytes.load_u64_le(keys,j*32+8)&std.bytes.load_u64_le(keys,j*32+16)&std.bytes.load_u64_le(keys,j*32+24))!=0xffffffffffffffff { return unpack_plain(t,src,mut out) }
+            for k in 0u64..4 { wide(data[j*512+k*128..j*512+k*128+128],mut out[j*128+k*32..j*128+k*32+32]) }
+        }
+        return p+n*4
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn checkall(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%32==0 && src.len()>=p+n*4 {
+        let mask=0xffffffffffffffffu64
+        for j in 0..n/32 { mask&=std.bytes.load_u64_le(src,j*8) }
+        if mask==0xffffffffffffffff {
+            copy_run(src[p..p+n*4],mut out)
+            return p+n*4
+        }
+    }
+    unpack_plain(t,src,mut out)
+}
+
+pub fn step(t:Tables,src:[u8],mut out:[u32]) -> u64 {
+    let n=out.len()
+    let p=(n+3)/4
+    if n%32==0 {
+        for j in 0..n/32 {
+            if std.bytes.load_u64_le(src,j*8)!=0xffffffffffffffff { return unpack_plain(t,src,mut out) }
+            wide(src[p+j*128..p+j*128+128],mut out[j*32..j*32+32])
+        }
+        return p+n*4
+    }
+    unpack_plain(t,src,mut out)
+}

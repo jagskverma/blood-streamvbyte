@@ -1,0 +1,25 @@
+--- comparison/run.blood
++++ build/probe/run.blood
+@@ -66,8 +66,8 @@
+     let frozen=std.sys.Fs.read_text("results/inputs.csv") ?? ""
+     let log=std.text.Builder.new()
+     log.push_line("dataset,n,delta,decode,method,round,position,reps,elapsed_ns,bytes,sink,host_pct,waits")
+-    for k in 0u64..10 {
+-        for n in [1024u64,32768,500000,4194304] {
++    for k in [0u64,1,4,5,6] {
++        for n in [32768u64,500000] {
+             let host=quiet()?
+             let x=data(k,n)
+             let a=check(t,x,false,0)
+@@ -83,9 +83,8 @@
+                 for dec in [false,true] {
+                     let expected=0u64
+                     for trial in 0u64..11 {
+-                        for pos in 0u64..8 {
+-                            let pair=(pos/2+trial)%4
+-                            let m=pair*2+((pos+trial)%2)
++                        for pos in 0u64..2 {
++                            let m=2+((pos+trial)%2)
+                             let start=std.sys.Clock.now()
+                             let sum=batch(t,x,src,len,mut dst,mut y,d,dec,m,reps)
+                             let ns=std.sys.Clock.now()-start

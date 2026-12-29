@@ -1,0 +1,15 @@
+ref 0 size 0 median 1.066 wins 7 strong 5 losses_below_098 1
+ref 0 size 1 median 1.162 wins 7 strong 6 losses_below_098 1
+ref 0 size 2 median 1.155 wins 9 strong 7 losses_below_098 0
+ref 0 size 3 median 1.133 wins 7 strong 5 losses_below_098 2
+ref 0 size 4 median 1.131 wins 30 strong 23 losses_below_098 4
+ref 1 size 0 median 1.172 wins 10 strong 7 losses_below_098 0
+ref 1 size 1 median 1.199 wins 10 strong 7 losses_below_098 0
+ref 1 size 2 median 1.131 wins 10 strong 6 losses_below_098 0
+ref 1 size 3 median 1.166 wins 10 strong 7 losses_below_098 0
+ref 1 size 4 median 1.156 wins 40 strong 27 losses_below_098 0
+ref 2 size 0 median 2.309 wins 10 strong 10 losses_below_098 0
+ref 2 size 1 median 1.652 wins 10 strong 10 losses_below_098 0
+ref 2 size 2 median 1.368 wins 10 strong 10 losses_below_098 0
+ref 2 size 3 median 1.079 wins 9 strong 4 losses_below_098 1
+ref 2 size 4 median 1.368 wins 39 strong 34 losses_below_098 1

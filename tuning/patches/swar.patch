@@ -1,0 +1,48 @@
+--- build/compact.txt
++++ build/swar.txt
+@@ -160,9 +160,18 @@
+ }
+ 
+ @inline(always)
++priv fn ends(keys:u64) -> u64 {
++    let pairs=(keys&0x3333333333333333)+((keys>>2)&0x3333333333333333)
++    let lengths=(pairs&0x0f0f0f0f0f0f0f0f)+((pairs>>4)&0x0f0f0f0f0f0f0f0f)+0x0404040404040404
++    lengths.wrapping_mul(0x0101010101010101)
++}
++
++@inline(always)
+ priv fn block(t:Tables,keys:u64,src:[u8],mut out:[u32],delta:bool,mut carry:simd<u32,4>) -> u64 {
+     let bits=keys
+     let pos=0u64
++    let offsets=ends(keys)
++    let cursor=offsets
+     if !delta {
+         if keys==18446744073709551615 {
+             for j in 0u64..8 { std.simd.u32x4.load(src,16*j).store_slice(mut out,4*j) }
+@@ -177,21 +186,23 @@
+         for j in 0u64..8 {
+             let key=bits&255
+             group(t,src,pos&127,key).store_slice(mut out,j*4)
+-            pos+=t.size[key].to_u64()
++            pos=cursor&255
++            cursor=cursor>>8
+             bits=bits>>8
+         }
+     } else {
+         for j in 0u64..4 {
+             let k=bits&255
+             let l=(bits>>8)&255
+-            let q=pos+t.size[k].to_u64()
++            let q=cursor&255
+             let a=prefix(group(t,src,pos&127,k))
+             let b=prefix(group(t,src,q&127,l)).wrapping_add(std.simd.u32x4.splat(a.lane(3)))
+             let y=b.wrapping_add(carry)
+             a.wrapping_add(carry).store_slice(mut out,j*8)
+             y.store_slice(mut out,j*8+4)
+             carry=std.simd.u32x4.splat(y.lane(3))
+-            pos=q+t.size[l].to_u64()
++            pos=(cursor>>8)&255
++            cursor=cursor>>16
+             bits=bits>>16
+         }
+     }

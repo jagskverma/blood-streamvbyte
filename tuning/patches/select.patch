@@ -1,0 +1,31 @@
+--- build/fused.txt
++++ build/select.txt
+@@ -33,13 +33,12 @@
+ 
+ @inline(always)
+ priv fn control(v:simd<u32,4>) -> u64 {
+-    // Each exceeded threshold adds one in that lane's two-bit field.
+-    let weight=std.simd.u32x4.from_array([257u32,260,272,320])
+-    let z=std.simd.u32x4.splat(0)
+-    let a=std.simd.u32x4.select(v>255,weight,z)
+-    let b=std.simd.u32x4.select(v>65535,weight,z)
+-    let c=std.simd.u32x4.select(v>16777215,weight,z)
+-    a.wrapping_add(b).wrapping_add(c).reduce_add().to_u64()
++    let small=std.simd.u32x4.select(v>255,
++        std.simd.u32x4.from_array([513u32,516,528,576]),std.simd.u32x4.splat(256))
++    let large=std.simd.u32x4.select(v>16777215,
++        std.simd.u32x4.from_array([1027u32,1036,1072,1216]),
++        std.simd.u32x4.from_array([770u32,776,800,896]))
++    std.simd.u32x4.select(v>65535,large,small).reduce_add().to_u64()
+ }
+ 
+ // Scalar implementation doubles as the bounded tail of both vector loops.
+@@ -116,7 +115,7 @@
+         dst[keypos+j]=key.to_u8()
+         let mask=std.simd.u8x16.load(t.pack,key*16)
+         bytes(v).swizzle(mask).store(mut dst[pos..pos+144],written&127)
+-        written+=4+((info>>8)&15)
++        written+=(info>>8)&31
+     }
+     written
+ }

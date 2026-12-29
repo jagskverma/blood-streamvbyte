@@ -1,0 +1,215 @@
+namespace svb
+
+// Immutable after construction. Share across streams and reuse on every call.
+pub struct Tables {
+    priv pack:Vec<u8>
+    priv expand:Vec<u8>
+    priv size:Vec<u8>
+}
+
+pub fn tables() -> Tables {
+    let pack=Vec.filled(4096,255u8)
+    let expand=Vec.filled(4096,255u8)
+    let size=Vec.filled(256,0u8)
+    for key in 0u64..256 {
+        let p=0u64
+        for j in 0u64..4 {
+            let width=1+((key>>(2*j))&3)
+            for k in 0..width {
+                pack[16*key+p]=(4*j+k).to_u8()
+                expand[16*key+4*j+k]=p.to_u8()
+                p+=1
+            }
+        }
+        size[key]=p.to_u8()
+    }
+    Tables { pack:pack, expand:expand, size:size }
+}
+
+pub fn bound(count:u32) -> u64 {
+    let n=count.to_u64()
+    (n+3)/4+4*n
+}
+
+@inline(always)
+priv fn control(v:simd<u32,4>) -> u64 {
+    // Each exceeded threshold adds one in that lane's two-bit field.
+    let weight=std.simd.u32x4.from_array([1u32,4,16,64])
+    let z=std.simd.u32x4.splat(0)
+    let a=std.simd.u32x4.select(v>255,weight,z)
+    let b=std.simd.u32x4.select(v>65535,weight,z)
+    let c=std.simd.u32x4.select(v>16777215,weight,z)
+    a.wrapping_add(b).wrapping_add(c).reduce_add().to_u64()
+}
+
+// Scalar implementation doubles as the bounded tail of both vector loops.
+priv fn put(x:[u32],mut dst:[u8],start:u64,pos:u64,delta:bool,prev:u32) -> u64 {
+    let p=pos
+    let last=prev
+    let key=0u8
+    for i in start..x.len() {
+        let v=if delta { x[i].wrapping_sub(last) } else { x[i] }
+        last=x[i]
+        let c=if v<256 { 0u64 } else if v<65536 { 1u64 } else if v<16777216 { 2u64 } else { 3u64 }
+        if i%4==0 { key=0 }
+        key|=(c<<(2*(i%4))).to_u8()
+        dst[i/4]=key
+        for j in 0..c+1 {
+            dst[p]=((v>>(8*j).to_u32())&255).to_u8()
+            p+=1
+        }
+    }
+    p
+}
+
+priv fn get(src:[u8],mut out:[u32],start:u64,pos:u64,delta:bool,prev:u32) -> u64 {
+    let p=pos
+    let last=prev
+    for i in start..out.len() {
+        let c=(src[i/4].to_u64()>>(2*(i%4)))&3
+        let v=0u32
+        for j in 0..c+1 {
+            v|=src[p].to_u32()<<(8*j).to_u32()
+            p+=1
+        }
+        last=if delta { last.wrapping_add(v) } else { v }
+        out[i]=last
+    }
+    p
+}
+
+pub fn scalar_encode(x:[u32],mut dst:[u8],delta:bool,prev:u32) -> u64 {
+    put(x,mut dst,0,(x.len()+3)/4,delta,prev)
+}
+
+pub fn scalar_decode(src:[u8],mut out:[u32],delta:bool,prev:u32) -> u64 {
+    get(src,mut out,0,(out.len()+3)/4,delta,prev)
+}
+
+@inline(always)
+priv fn bytes(v:simd<u32,4>) -> simd<u8,16> {
+    let tmp:[u8;16]=[0;16]
+    v.store(mut tmp,0)
+    std.simd.u8x16.load(tmp,0)
+}
+
+@inline(always)
+priv fn words(v:simd<u8,16>) -> simd<u32,4> {
+    let tmp:[u8;16]=[0;16]
+    v.store(mut tmp,0)
+    std.simd.u32x4.load(tmp,0)
+}
+
+@inline(always)
+priv fn pack(t:Tables,x:[u32],mut dst:[u8],delta:bool,prev:u32) -> u64 {
+    let last=prev
+    let i=0u64
+    let p=(x.len()+3)/4
+    while i+4<=x.len() {
+        let v=std.simd.u32x4.load_slice(x,i)
+        if delta {
+            let before=std.simd.u32x4.from_array([last,v.lane(0),v.lane(1),v.lane(2)])
+            last=v.lane(3)
+            v=v.wrapping_sub(before)
+        }
+        let key=control(v)
+        dst[i/4]=key.to_u8()
+        let mask=std.simd.u8x16.load(t.pack,key*16)
+        bytes(v).swizzle(mask).store(mut dst,p)
+        p+=t.size[key].to_u64()
+        i+=4
+    }
+    put(x,mut dst,i,p,delta,last)
+}
+
+@inline(always)
+priv fn group(t:Tables,src:[u8],p:u64,key:u64) -> simd<u32,4> {
+    let mask=std.simd.u8x16.load(t.expand,key*16)
+    words(std.simd.u8x16.load(src,p).swizzle(mask))
+}
+
+@inline(always)
+priv fn prefix(v:simd<u32,4>) -> simd<u32,4> {
+    let a=v.wrapping_add(std.simd.u32x4.from_array([0u32,v.lane(0),v.lane(1),v.lane(2)]))
+    a.wrapping_add(std.simd.u32x4.from_array([0u32,0u32,a.lane(0),a.lane(1)]))
+}
+
+@inline(always)
+priv fn unpack(t:Tables,src:[u8],mut out:[u32],delta:bool,prev:u32) -> u64 {
+    let carry=std.simd.u32x4.splat(prev)
+    let i=0u64
+    let p=(out.len()+3)/4
+    // Compute both local scans before adding the carry across groups.
+    while i+8<=out.len() && p+32<=src.len() {
+        let k=src[i/4].to_u64()
+        let l=src[i/4+1].to_u64()
+        let q=p+t.size[k].to_u64()
+        let a=group(t,src,p,k)
+        let b=group(t,src,q,l)
+        if delta {
+            a=prefix(a)
+            b=prefix(b).wrapping_add(std.simd.u32x4.splat(a.lane(3)))
+            a=a.wrapping_add(carry)
+            b=b.wrapping_add(carry)
+            carry=std.simd.u32x4.splat(b.lane(3))
+        }
+        a.store_slice(mut out,i)
+        b.store_slice(mut out,i+4)
+        p=q+t.size[l].to_u64()
+        i+=8
+    }
+    while i+4<=out.len() && p+16<=src.len() {
+        let key=src[i/4].to_u64()
+        let v=group(t,src,p,key)
+        if delta {
+            v=prefix(v).wrapping_add(carry)
+            carry=std.simd.u32x4.splat(v.lane(3))
+        }
+        v.store_slice(mut out,i)
+        p+=t.size[key].to_u64()
+        i+=4
+    }
+    get(src,mut out,i,p,delta,carry.lane(0))
+}
+
+// Trusted calls require a bounded output and a well-formed input respectively.
+pub fn encode_trusted(t:Tables,x:[u32],mut dst:[u8],delta:bool,prev:u32) -> u64 {
+    if delta { pack(t,x,mut dst,true,prev) } else { pack(t,x,mut dst,false,0) }
+}
+
+pub fn decode_trusted(t:Tables,src:[u8],mut out:[u32],delta:bool,prev:u32) -> u64 {
+    if delta { unpack(t,src,mut out,true,prev) } else { unpack(t,src,mut out,false,0) }
+}
+
+pub fn encode(t:Tables,x:[u32],mut dst:[u8],delta:bool,prev:u32) -> Option<u64> {
+    if x.len()>4294967295 || dst.len()<bound(x.len().to_u32()) { return .None }
+    .Some(encode_trusted(t,x,mut dst,delta,prev))
+}
+
+// Exact framing. Unused control bits must be zero. Wider integer fields are legal.
+pub fn valid(t:Tables,src:[u8],count:u32) -> bool {
+    let n=count.to_u64()
+    let total=(n+3)/4
+    if src.len()<total+n || src.len()>bound(count) { return false }
+    // The extra bytes per field are its low bit plus twice its high bit.
+    let i=0u64
+    while i+16<=n/4 {
+        let v=std.simd.u8x16.load(src,i)
+        let high=(v&std.simd.u8x16.splat(170)).popcount()
+        total+=64+v.popcount().wrapping_add(high).reduce_add().to_u64()
+        i+=16
+    }
+    for j in i..n/4 { total+=t.size[src[j].to_u64()].to_u64() }
+    if n%4!=0 {
+        let key=src[n/4].to_u64()
+        if key>>(2*(n%4))!=0 { return false }
+        total+=t.size[key].to_u64()-(4-n%4)
+    }
+    total==src.len()
+}
+
+pub fn decode(t:Tables,src:[u8],mut out:[u32],count:u32,delta:bool,prev:u32) -> Option<u64> {
+    let n=count.to_u64()
+    if out.len()<n || !valid(t,src,count) { return .None }
+    .Some(decode_trusted(t,src,mut out[0..n],delta,prev))
+}

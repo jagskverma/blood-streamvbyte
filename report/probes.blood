@@ -1,0 +1,32 @@
+namespace report
+
+priv fn probes() needs { std.sys.Host } fails { std.sys.IoError } {
+    let variants=["initial","fixed","block","masked","pair","uniform","batch","fused","select","compact","special","swar","minmax","carry","align","zero"]
+    let doc=std.text.Builder.new()
+    doc.push_str("# Short optimization trials\n\nMedian paired speed versus C across ten inputs. Each input contributes one median over nine rounds. Above 1 favors Blood. These are development measurements on a shared host. Small differences can reflect scheduling. See the [experiment notes](README.md) for the changes and branches.\n\n|Trial|Plain encode|Plain decode|Delta encode|Delta decode|\n|---|---:|---:|---:|---:|\n")
+    for v in variants {
+        let lines=std.text.split(std.sys.Fs.read_text("tuning/$v.csv") ?? "","\n")
+        assert lines.len()==722
+        doc.push_str("|[$v]($v.csv)|")
+        for op in 0u64..4 {
+            let cases:Vec<u64>=[]
+            for k in 0u64..10 {
+                let speeds:Vec<u64>=[]
+                for r in 0u64..9 {
+                    let i=1+(k*4+op)*18+r*2
+                    let c=std.text.split(lines[i+r%2],",")
+                    let b=std.text.split(lines[i+1-r%2],",")
+                    assert c[4]=="2" && b[4]=="3" && c[10]==b[10] && c[9]==b[9]
+                    assert c[2]=="${op>=2}" && c[3]=="${op%2==1}"
+                    speeds.push(1000000*num(c[8])/num(b[8]))
+                }
+                speeds.sort()
+                cases.push(speeds[4])
+            }
+            cases.sort()
+            doc.push_str("${fmt(middle(cases))}×|")
+        }
+        doc.push_str("\n")
+    }
+    std.sys.Fs.write_atomic("tuning/probes.md",doc.view_of())?
+}
